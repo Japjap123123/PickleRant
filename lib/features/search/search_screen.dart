@@ -20,7 +20,7 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _searchController = TextEditingController();
-  final RantRepository _rantRepo = SqliteRantRepository();
+  final RantRepository _rantRepo = SupabaseRantRepository();
   Timer? _debounceTimer;
 
   // Filters
@@ -107,21 +107,33 @@ class _SearchScreenState extends State<SearchScreen> {
 
     final auth = context.read<AuthProvider>();
 
-    final results = await _rantRepo.searchRants(
-      query: query,
-      currentUserId: auth.currentUser?.id,
-      mood: _selectedMood,
-      category: _selectedCategory,
-      authorSkillLevel: _selectedSkillLevel,
-      courtName: _selectedCourt,
-      showRealAuthor: auth.isModerator,
-    );
+    try {
+      final results = await _rantRepo.searchRants(
+        query: query,
+        currentUserId: auth.currentUser?.id,
+        mood: _selectedMood,
+        category: _selectedCategory,
+        authorSkillLevel: _selectedSkillLevel,
+        courtName: _selectedCourt,
+        showRealAuthor: auth.isModerator,
+      );
 
-    if (mounted) {
-      setState(() {
-        _searchResults = results;
-        _isSearching = false;
-      });
+      if (mounted) {
+        setState(() {
+          _searchResults = results;
+          _isSearching = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isSearching = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No connection. Try again.'),
+            backgroundColor: AppColors.dangerRed,
+          ),
+        );
+      }
     }
   }
 

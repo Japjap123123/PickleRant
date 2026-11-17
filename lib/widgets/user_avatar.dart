@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import '../core/constants/app_colors.dart';
 import '../data/models/enums.dart';
@@ -35,6 +34,29 @@ class UserAvatar extends StatelessWidget {
     }
   }
 
+  bool _isNetworkUrl(String value) {
+    return value.startsWith('http://') || value.startsWith('https://');
+  }
+
+  bool _isAssetPath(String value) {
+    return value.startsWith('assets/');
+  }
+
+  Widget _buildInitialFallback(String initial, double innerRadius) {
+    return CircleAvatar(
+      radius: innerRadius,
+      backgroundColor: AppColors.pickleballGreen.withValues(alpha: 0.15),
+      child: Text(
+        initial,
+        style: TextStyle(
+          fontSize: radius * 0.9,
+          fontWeight: FontWeight.w800,
+          color: AppColors.pickleballGreenDark,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (isAnonymous) {
@@ -54,26 +76,72 @@ class UserAvatar extends StatelessWidget {
         : (role == UserRole.moderator ? AppColors.roleModerator : _getSkillColor(skillLevel));
 
     final initial = username.isNotEmpty ? username[0].toUpperCase() : '?';
+    final innerRadius = radius - 2;
+    final diameter = innerRadius * 2;
+    final path = avatarPath?.trim() ?? '';
 
     Widget inner;
-    if (avatarPath != null && avatarPath!.isNotEmpty && File(avatarPath!).existsSync()) {
-      inner = CircleAvatar(
-        radius: radius - 2,
-        backgroundImage: FileImage(File(avatarPath!)),
-      );
-    } else {
-      inner = CircleAvatar(
-        radius: radius - 2,
-        backgroundColor: AppColors.pickleballGreen.withValues(alpha: 0.15),
-        child: Text(
-          initial,
-          style: TextStyle(
-            fontSize: radius * 0.9,
-            fontWeight: FontWeight.w800,
-            color: AppColors.pickleballGreenDark,
+    if (path.isNotEmpty && _isNetworkUrl(path)) {
+      inner = ClipOval(
+        child: SizedBox(
+          width: diameter,
+          height: diameter,
+          child: Image.network(
+            path,
+            width: diameter,
+            height: diameter,
+            fit: BoxFit.cover,
+            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return Container(
+                width: diameter,
+                height: diameter,
+                color: AppColors.pickleballGreen.withValues(alpha: 0.12),
+                alignment: Alignment.center,
+                child: SizedBox(
+                  width: innerRadius * 0.8,
+                  height: innerRadius * 0.8,
+                  child: const CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.pickleballGreen,
+                  ),
+                ),
+              );
+            },
+            errorBuilder: (context, error, stackTrace) {
+              return _buildInitialFallback(initial, innerRadius);
+            },
           ),
         ),
       );
+    } else if (path.isNotEmpty && _isAssetPath(path)) {
+      inner = ClipOval(
+        child: SizedBox(
+          width: diameter,
+          height: diameter,
+          child: Image.asset(
+            path,
+            width: diameter,
+            height: diameter,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) {
+              return _buildInitialFallback(initial, innerRadius);
+            },
+          ),
+        ),
+      );
+    } else if (path.isNotEmpty && path.runes.length <= 4) {
+      // Preset emoji avatar (e.g. 🥒, 🏓, 🎾, 🏆)
+      inner = CircleAvatar(
+        radius: innerRadius,
+        backgroundColor: AppColors.pickleballGreen.withValues(alpha: 0.15),
+        child: Text(
+          path,
+          style: TextStyle(fontSize: radius * 0.95),
+        ),
+      );
+    } else {
+      inner = _buildInitialFallback(initial, innerRadius);
     }
 
     return Container(

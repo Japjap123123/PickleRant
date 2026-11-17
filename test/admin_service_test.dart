@@ -3,7 +3,6 @@ import 'package:picklerant/data/models/models.dart';
 import 'package:picklerant/data/repositories/repositories.dart';
 import 'package:picklerant/services/admin_service.dart';
 import 'package:picklerant/services/notification_service.dart';
-import 'package:sqflite/sqflite.dart';
 
 class FakeUserRepository implements UserRepository {
   final Map<String, UserModel> users = {};
@@ -15,9 +14,9 @@ class FakeUserRepository implements UserRepository {
   @override
   Future<UserModel?> getUserByUsername(String username) async => null;
   @override
-  Future<void> createUser(UserModel user, {Transaction? txn}) async => users[user.id] = user;
+  Future<void> createUser(UserModel user) async => users[user.id] = user;
   @override
-  Future<void> updateUser(UserModel user, {Transaction? txn}) async => users[user.id] = user;
+  Future<void> updateUser(UserModel user) async => users[user.id] = user;
   @override
   Future<List<UserModel>> getAllUsers({String? query, UserRole? role, UserStatus? status, int limit = 50, int offset = 0}) async {
     return users.values.where((u) {
@@ -34,13 +33,13 @@ class FakeUserRepository implements UserRepository {
   }
 
   @override
-  Future<void> updateStrikes(String userId, int strikes, {Transaction? txn}) async {
+  Future<void> updateStrikes(String userId, int strikes) async {
     final u = users[userId];
     if (u != null) users[userId] = u.copyWith(strikes: strikes);
   }
 
   @override
-  Future<void> updateStatus(String userId, UserStatus status, {DateTime? suspendedUntil, Transaction? txn}) async {
+  Future<void> updateStatus(String userId, UserStatus status, {DateTime? suspendedUntil}) async {
     final u = users[userId];
     if (u != null) {
       users[userId] = u.copyWith(
@@ -52,7 +51,7 @@ class FakeUserRepository implements UserRepository {
   }
 
   @override
-  Future<void> updateRole(String userId, UserRole role, {Transaction? txn}) async {
+  Future<void> updateRole(String userId, UserRole role) async {
     final u = users[userId];
     if (u != null) {
       users[userId] = u.copyWith(role: role);
@@ -60,7 +59,7 @@ class FakeUserRepository implements UserRepository {
   }
 
   @override
-  Future<void> incrementApprovedRants(String userId, {Transaction? txn}) async {}
+  Future<void> incrementApprovedRants(String userId) async {}
   @override
   Future<int> getUserCount() async => users.length;
 }
@@ -69,7 +68,7 @@ class FakeLogRepository implements ModerationLogRepository {
   final List<ModerationLogModel> logs = [];
 
   @override
-  Future<void> logAction(ModerationLogModel log, {Transaction? txn}) async => logs.add(log);
+  Future<void> logAction(ModerationLogModel log) async => logs.add(log);
   @override
   Future<List<ModerationLogModel>> getAllLogs({int limit = 50, int offset = 0}) async => logs;
   @override
@@ -80,20 +79,20 @@ class FakeNotificationRepository implements NotificationRepository {
   final List<AppNotificationModel> notifs = [];
 
   @override
-  Future<void> createNotification(AppNotificationModel notif, {Transaction? txn}) async => notifs.add(notif);
+  Future<void> createNotification(AppNotificationModel notif) async => notifs.add(notif);
   @override
   Future<List<AppNotificationModel>> getUserNotifications(String userId, {int limit = 50, int offset = 0}) async => notifs.where((n) => n.userId == userId).toList();
   @override
   Future<int> getUnreadCount(String userId) async => notifs.where((n) => n.userId == userId && !n.isRead).length;
   @override
-  Future<void> markAsRead(String id, {Transaction? txn}) async {
+  Future<void> markAsRead(String id) async {
     final idx = notifs.indexWhere((n) => n.id == id);
     if (idx != -1) {
       notifs[idx] = notifs[idx].copyWith(isRead: true);
     }
   }
   @override
-  Future<void> markAllAsRead(String userId, {Transaction? txn}) async {
+  Future<void> markAllAsRead(String userId) async {
     for (int i = 0; i < notifs.length; i++) {
       if (notifs[i].userId == userId) {
         notifs[i] = notifs[i].copyWith(isRead: true);
@@ -101,7 +100,7 @@ class FakeNotificationRepository implements NotificationRepository {
     }
   }
   @override
-  Future<void> deleteNotification(String id, {Transaction? txn}) async => notifs.removeWhere((n) => n.id == id);
+  Future<void> deleteNotification(String id) async => notifs.removeWhere((n) => n.id == id);
 }
 
 void main() {
@@ -132,8 +131,6 @@ void main() {
         id: 'admin_root',
         username: 'head_referee',
         email: 'admin@court.com',
-        passwordHash: 'hash',
-        salt: 'salt',
         role: UserRole.admin,
         createdAt: DateTime.now(),
       );
@@ -143,8 +140,6 @@ void main() {
         id: 'player_01',
         username: 'kitchen_violator',
         email: 'player@court.com',
-        passwordHash: 'hash',
-        salt: 'salt',
         role: UserRole.user,
         createdAt: DateTime.now(),
       );
@@ -154,8 +149,6 @@ void main() {
         id: 'mod_01',
         username: 'line_judge',
         email: 'judge@court.com',
-        passwordHash: 'hash',
-        salt: 'salt',
         role: UserRole.moderator,
         createdAt: DateTime.now(),
       );

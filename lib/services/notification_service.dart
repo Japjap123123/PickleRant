@@ -7,7 +7,7 @@ class NotificationService {
   final Uuid _uuid = const Uuid();
 
   NotificationService({NotificationRepository? notificationRepository})
-      : _notificationRepository = notificationRepository ?? SqliteNotificationRepository();
+      : _notificationRepository = notificationRepository ?? SupabaseNotificationRepository();
 
   Future<void> notifyReaction({
     required String rantAuthorId,

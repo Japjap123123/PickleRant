@@ -3,7 +3,6 @@ import 'package:picklerant/data/models/models.dart';
 import 'package:picklerant/data/repositories/repositories.dart';
 import 'package:picklerant/services/moderation_service.dart';
 import 'package:picklerant/services/notification_service.dart';
-import 'package:sqflite/sqflite.dart';
 
 class FakeUserRepository implements UserRepository {
   final Map<String, UserModel> users = {};
@@ -15,29 +14,29 @@ class FakeUserRepository implements UserRepository {
   @override
   Future<UserModel?> getUserByUsername(String username) async => null;
   @override
-  Future<void> createUser(UserModel user, {Transaction? txn}) async => users[user.id] = user;
+  Future<void> createUser(UserModel user) async => users[user.id] = user;
   @override
-  Future<void> updateUser(UserModel user, {Transaction? txn}) async => users[user.id] = user;
+  Future<void> updateUser(UserModel user) async => users[user.id] = user;
   @override
   Future<List<UserModel>> getAllUsers({String? query, UserRole? role, UserStatus? status, int limit = 50, int offset = 0}) async => users.values.toList();
   @override
-  Future<void> updateStrikes(String userId, int strikes, {Transaction? txn}) async {
+  Future<void> updateStrikes(String userId, int strikes) async {
     final u = users[userId];
     if (u != null) {
       users[userId] = u.copyWith(strikes: strikes);
     }
   }
   @override
-  Future<void> updateStatus(String userId, UserStatus status, {DateTime? suspendedUntil, Transaction? txn}) async {
+  Future<void> updateStatus(String userId, UserStatus status, {DateTime? suspendedUntil}) async {
     final u = users[userId];
     if (u != null) {
       users[userId] = u.copyWith(status: status, suspendedUntil: suspendedUntil, clearSuspendedUntil: suspendedUntil == null);
     }
   }
   @override
-  Future<void> updateRole(String userId, UserRole role, {Transaction? txn}) async {}
+  Future<void> updateRole(String userId, UserRole role) async {}
   @override
-  Future<void> incrementApprovedRants(String userId, {Transaction? txn}) async {
+  Future<void> incrementApprovedRants(String userId) async {
     final u = users[userId];
     if (u != null) {
       users[userId] = u.copyWith(approvedRantCount: u.approvedRantCount + 1);
@@ -65,18 +64,18 @@ class FakeRantRepository implements RantRepository {
   @override
   Future<List<RantModel>> getPendingRants({int limit = 50, int offset = 0, bool showRealAuthor = true}) async => rants.values.where((r) => r.status == RantStatus.pending).toList();
   @override
-  Future<void> createRant(RantModel rant, {Transaction? txn}) async => rants[rant.id] = rant;
+  Future<void> createRant(RantModel rant) async => rants[rant.id] = rant;
   @override
-  Future<void> updateRant(RantModel rant, {Transaction? txn}) async => rants[rant.id] = rant;
+  Future<void> updateRant(RantModel rant) async => rants[rant.id] = rant;
   @override
-  Future<void> updateRantStatus(String rantId, RantStatus status, {String? removalReason, Transaction? txn}) async {
+  Future<void> updateRantStatus(String rantId, RantStatus status, {String? removalReason}) async {
     final r = rants[rantId];
     if (r != null) {
       rants[rantId] = r.copyWith(status: status, removalReason: removalReason);
     }
   }
   @override
-  Future<void> deleteRant(String rantId, {Transaction? txn}) async => rants.remove(rantId);
+  Future<void> deleteRant(String rantId) async => rants.remove(rantId);
   @override
   Future<List<Map<String, dynamic>>> getCourtLeaderboard({int limit = 10}) async => [];
   @override
@@ -91,7 +90,7 @@ class FakeReportRepository implements ReportRepository {
   final Map<String, ReportModel> reports = {};
 
   @override
-  Future<void> createReport(ReportModel report, {Transaction? txn}) async => reports[report.id] = report;
+  Future<void> createReport(ReportModel report) async => reports[report.id] = report;
   @override
   Future<bool> hasUserReported(String reporterId, ReportTargetType targetType, String targetId) async => false;
   @override
@@ -101,9 +100,9 @@ class FakeReportRepository implements ReportRepository {
   @override
   Future<List<ReportModel>> getReportsForTarget(ReportTargetType targetType, String targetId) async => reports.values.where((r) => r.targetId == targetId).toList();
   @override
-  Future<void> updateReportStatus(String reportId, ReportStatus status, {Transaction? txn}) async {}
+  Future<void> updateReportStatus(String reportId, ReportStatus status) async {}
   @override
-  Future<void> updateReportsStatusForTarget(ReportTargetType targetType, String targetId, ReportStatus status, {Transaction? txn}) async {
+  Future<void> updateReportsStatusForTarget(ReportTargetType targetType, String targetId, ReportStatus status) async {
     for (final key in reports.keys.toList()) {
       if (reports[key]!.targetId == targetId) {
         reports[key] = reports[key]!.copyWith(status: status);
@@ -122,7 +121,7 @@ class FakeLogRepository implements ModerationLogRepository {
   final List<ModerationLogModel> logs = [];
 
   @override
-  Future<void> logAction(ModerationLogModel log, {Transaction? txn}) async => logs.add(log);
+  Future<void> logAction(ModerationLogModel log) async => logs.add(log);
   @override
   Future<List<ModerationLogModel>> getAllLogs({int limit = 50, int offset = 0}) async => logs;
   @override
@@ -133,17 +132,17 @@ class FakeNotificationRepository implements NotificationRepository {
   final List<AppNotificationModel> notifs = [];
 
   @override
-  Future<void> createNotification(AppNotificationModel notif, {Transaction? txn}) async => notifs.add(notif);
+  Future<void> createNotification(AppNotificationModel notif) async => notifs.add(notif);
   @override
   Future<List<AppNotificationModel>> getUserNotifications(String userId, {int limit = 50, int offset = 0}) async => notifs.where((n) => n.userId == userId).toList();
   @override
   Future<int> getUnreadCount(String userId) async => notifs.where((n) => n.userId == userId && !n.isRead).length;
   @override
-  Future<void> markAsRead(String id, {Transaction? txn}) async {}
+  Future<void> markAsRead(String id) async {}
   @override
-  Future<void> markAllAsRead(String userId, {Transaction? txn}) async {}
+  Future<void> markAllAsRead(String userId) async {}
   @override
-  Future<void> deleteNotification(String id, {Transaction? txn}) async {}
+  Future<void> deleteNotification(String id) async {}
 }
 
 void main() {
@@ -177,8 +176,6 @@ void main() {
         id: 'mod_1',
         username: 'court_mod',
         email: 'mod@court.com',
-        passwordHash: 'hash',
-        salt: 'salt',
         role: UserRole.moderator,
         createdAt: DateTime.now(),
       );
@@ -188,8 +185,6 @@ void main() {
         id: 'user_1',
         username: 'salty_player',
         email: 'salty@court.com',
-        passwordHash: 'hash',
-        salt: 'salt',
         role: UserRole.user,
         strikes: 0,
         approvedRantCount: 1,

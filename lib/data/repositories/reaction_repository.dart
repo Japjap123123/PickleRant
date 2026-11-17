@@ -1,109 +1,95 @@
-import 'package:sqflite/sqflite.dart';
-import 'package:uuid/uuid.dart';
-import '../database/database_helper.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
 
 abstract class ReactionRepository {
   Future<ReactionModel?> getReaction(String rantId, String userId);
-  Future<ReactionType?> toggleReaction(String rantId, String userId, ReactionType type, {Transaction? txn});
-  Future<void> removeReaction(String rantId, String userId, {Transaction? txn});
+  Future<ReactionType?> toggleReaction(String rantId, String userId, ReactionType type);
+  Future<void> removeReaction(String rantId, String userId);
   Future<Map<ReactionType, int>> getReactionCounts(String rantId);
 }
 
-class SqliteReactionRepository implements ReactionRepository {
-  final DatabaseHelper _dbHelper;
-  final Uuid _uuid = const Uuid();
+class SupabaseReactionRepository implements ReactionRepository {
+  final SupabaseClient? _client;
 
-  SqliteReactionRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+  SupabaseReactionRepository({SupabaseClient? client}) : _client = _resolveClient(client);
+
+  static SupabaseClient? _resolveClient(SupabaseClient? client) => client;
+
+  SupabaseClient get _supabase => _client ?? Supabase.instance.client;
 
   @override
   Future<ReactionModel?> getReaction(String rantId, String userId) async {
-    final db = await _dbHelper.database;
-    final rows = await db.query(
-      'reactions',
-      where: 'rant_id = ? AND user_id = ?',
-      whereArgs: [rantId, userId],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return ReactionModel.fromMap(rows.first);
+    final row = await _supabase
+        .from('reactions')
+        .select()
+        .eq('rant_id', rantId)
+        .eq('user_id', userId)
+        .maybeSingle();
+
+    if (row == null) return null;
+    return ReactionModel.fromMap(Map<String, dynamic>.from(row));
   }
 
   @override
   Future<ReactionType?> toggleReaction(
     String rantId,
     String userId,
-    ReactionType type, {
-    Transaction? txn,
-  }) async {
-    final executor = txn ?? await _dbHelper.database;
+    ReactionType type,
+  ) async {
+    final existing = await _supabase
+        .from('reactions')
+        .select()
+        .eq('rant_id', rantId)
+        .eq('user_id', userId)
+        .maybeSingle();
 
-    final existing = await executor.query(
-      'reactions',
-      where: 'rant_id = ? AND user_id = ?',
-      whereArgs: [rantId, userId],
-      limit: 1,
-    );
-
-    if (existing.isNotEmpty) {
-      final currentType = ReactionType.fromMap(existing.first['type'] as String);
+    if (existing != null) {
+      final currentType = ReactionType.fromMap(existing['type'] as String?);
       if (currentType == type) {
-        // Tapping the same removes it
-        await executor.delete(
-          'reactions',
-          where: 'rant_id = ? AND user_id = ?',
-          whereArgs: [rantId, userId],
-        );
+        await _supabase
+            .from('reactions')
+            .delete()
+            .eq('rant_id', rantId)
+            .eq('user_id', userId);
         return null;
       } else {
-        // Tapping different switches it
-        await executor.update(
-          'reactions',
-          {'type': type.toMap()},
-          where: 'rant_id = ? AND user_id = ?',
-          whereArgs: [rantId, userId],
-        );
+        await _supabase
+            .from('reactions')
+            .update({'type': type.toMap()})
+            .eq('rant_id', rantId)
+            .eq('user_id', userId);
         return type;
       }
     } else {
-      // New reaction
-      final model = ReactionModel(
-        id: _uuid.v4(),
-        rantId: rantId,
-        userId: userId,
-        type: type,
-        createdAt: DateTime.now(),
-      );
-      await executor.insert('reactions', model.toMap());
+      await _supabase.from('reactions').insert({
+        'rant_id': rantId,
+        'user_id': userId,
+        'type': type.toMap(),
+      });
       return type;
     }
   }
 
   @override
-  Future<void> removeReaction(String rantId, String userId, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.delete(
-      'reactions',
-      where: 'rant_id = ? AND user_id = ?',
-      whereArgs: [rantId, userId],
-    );
+  Future<void> removeReaction(String rantId, String userId) async {
+    await _supabase
+        .from('reactions')
+        .delete()
+        .eq('rant_id', rantId)
+        .eq('user_id', userId);
   }
 
   @override
   Future<Map<ReactionType, int>> getReactionCounts(String rantId) async {
-    final db = await _dbHelper.database;
-    final rows = await db.rawQuery('''
-      SELECT type, COUNT(*) as count
-      FROM reactions
-      WHERE rant_id = ?
-      GROUP BY type
-    ''', [rantId]);
+    final rows = await _supabase
+        .from('reactions')
+        .select('type')
+        .eq('rant_id', rantId);
 
     final map = <ReactionType, int>{};
-    for (final r in rows) {
-      final type = ReactionType.fromMap(r['type'] as String);
-      map[type] = (r['count'] as num).toInt();
+    for (final r in (rows as List<dynamic>)) {
+      final type = ReactionType.fromMap((r as Map)['type'] as String?);
+      map[type] = (map[type] ?? 0) + 1;
     }
     return map;
   }

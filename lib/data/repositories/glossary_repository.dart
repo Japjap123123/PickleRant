@@ -1,42 +1,57 @@
-import 'package:sqflite/sqflite.dart';
-import '../database/database_helper.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
 
 abstract class GlossaryRepository {
   Future<List<GlossaryTermModel>> getAllTerms();
   Future<List<GlossaryTermModel>> searchTerms(String query);
-  Future<void> insertTerm(GlossaryTermModel term, {Transaction? txn});
+  Future<void> insertTerm(GlossaryTermModel term);
 }
 
-class SqliteGlossaryRepository implements GlossaryRepository {
-  final DatabaseHelper _dbHelper;
+class SupabaseGlossaryRepository implements GlossaryRepository {
+  final SupabaseClient? _client;
 
-  SqliteGlossaryRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+  SupabaseGlossaryRepository({SupabaseClient? client}) : _client = _resolveClient(client);
+
+  static SupabaseClient? _resolveClient(SupabaseClient? client) => client;
+
+  SupabaseClient get _supabase => _client ?? Supabase.instance.client;
 
   @override
   Future<List<GlossaryTermModel>> getAllTerms() async {
-    final db = await _dbHelper.database;
-    final rows = await db.query('glossary_terms', orderBy: 'term ASC');
-    return rows.map((r) => GlossaryTermModel.fromMap(r)).toList();
+    final rows = await _supabase
+        .from('glossary_terms')
+        .select()
+        .order('term', ascending: true);
+
+    return (rows as List<dynamic>)
+        .map((r) => GlossaryTermModel.fromMap(Map<String, dynamic>.from(r as Map)))
+        .toList();
   }
 
   @override
   Future<List<GlossaryTermModel>> searchTerms(String query) async {
-    final db = await _dbHelper.database;
-    final term = '%${query.trim()}%';
-    final rows = await db.query(
-      'glossary_terms',
-      where: 'term LIKE ? OR definition LIKE ?',
-      whereArgs: [term, term],
-      orderBy: 'term ASC',
-    );
-    return rows.map((r) => GlossaryTermModel.fromMap(r)).toList();
+    final clean = query.trim().replaceAll(',', ' ');
+    if (clean.isEmpty) {
+      return await getAllTerms();
+    }
+
+    final rows = await _supabase
+        .from('glossary_terms')
+        .select()
+        .or('term.ilike.%$clean%,definition.ilike.%$clean%')
+        .order('term', ascending: true);
+
+    return (rows as List<dynamic>)
+        .map((r) => GlossaryTermModel.fromMap(Map<String, dynamic>.from(r as Map)))
+        .toList();
   }
 
   @override
-  Future<void> insertTerm(GlossaryTermModel term, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.insert('glossary_terms', term.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  Future<void> insertTerm(GlossaryTermModel term) async {
+    await _supabase.from('glossary_terms').upsert({
+      'id': term.id,
+      'term': term.term,
+      'definition': term.definition,
+    });
   }
 }

@@ -1,202 +1,251 @@
-import 'package:sqflite/sqflite.dart';
-import '../database/database_helper.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
 
 abstract class ReportRepository {
-  Future<void> createReport(ReportModel report, {Transaction? txn});
+  Future<void> createReport(ReportModel report);
   Future<bool> hasUserReported(String reporterId, ReportTargetType targetType, String targetId);
   Future<List<ReportModel>> getReports({ReportStatus? status, int limit = 50, int offset = 0});
   Future<List<Map<String, dynamic>>> getReportsGroupedByTarget({ReportStatus? status});
   Future<List<ReportModel>> getReportsForTarget(ReportTargetType targetType, String targetId);
-  Future<void> updateReportStatus(String reportId, ReportStatus status, {Transaction? txn});
+  Future<void> updateReportStatus(String reportId, ReportStatus status);
   Future<void> updateReportsStatusForTarget(
     ReportTargetType targetType,
     String targetId,
-    ReportStatus status, {
-    Transaction? txn,
-  });
+    ReportStatus status,
+  );
   Future<List<Map<String, dynamic>>> getReportsPerDay({int days = 7});
   Future<List<Map<String, dynamic>>> getTopReportedUsers({int limit = 5});
   Future<int> getOpenReportCount();
 }
 
-class SqliteReportRepository implements ReportRepository {
-  final DatabaseHelper _dbHelper;
+class SupabaseReportRepository implements ReportRepository {
+  final SupabaseClient? _client;
 
-  SqliteReportRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+  SupabaseReportRepository({SupabaseClient? client}) : _client = _resolveClient(client);
+
+  static SupabaseClient? _resolveClient(SupabaseClient? client) => client;
+
+  SupabaseClient get _supabase => _client ?? Supabase.instance.client;
 
   @override
-  Future<void> createReport(ReportModel report, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.insert('reports', report.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  Future<void> createReport(ReportModel report) async {
+    await _supabase.from('reports').insert({
+      'reporter_id': report.reporterId,
+      'target_type': report.targetType.toMap(),
+      'target_id': report.targetId,
+      'reason': report.reason.toMap(),
+      'note': report.note,
+      'status': 'open',
+    });
   }
 
   @override
   Future<bool> hasUserReported(String reporterId, ReportTargetType targetType, String targetId) async {
-    final db = await _dbHelper.database;
-    final rows = await db.query(
-      'reports',
-      where: 'reporter_id = ? AND target_type = ? AND target_id = ?',
-      whereArgs: [reporterId, targetType.toMap(), targetId],
-      limit: 1,
-    );
-    return rows.isNotEmpty;
+    try {
+      final res = await _supabase.rpc('has_user_reported', params: {
+        'p_target_type': targetType.toMap(),
+        'p_target_id': targetId,
+      });
+      if (res is bool) return res;
+    } catch (_) {}
+    return false;
   }
 
   @override
   Future<List<ReportModel>> getReports({ReportStatus? status, int limit = 50, int offset = 0}) async {
-    final db = await _dbHelper.database;
-    final where = status != null ? 'r.status = ?' : null;
-    final args = status != null ? [status.toMap()] : null;
+    var filter = _supabase
+        .from('reports')
+        .select('*, reporter:profiles!reports_reporter_id_fkey(username)');
 
-    final rows = await db.rawQuery('''
-      SELECT 
-        r.*,
-        u.username as reporter_username,
-        CASE 
-          WHEN r.target_type = 'rant' THEN (SELECT title FROM rants WHERE id = r.target_id)
-          ELSE (SELECT body FROM comments WHERE id = r.target_id)
-        END as target_snippet,
-        CASE 
-          WHEN r.target_type = 'rant' THEN (SELECT author_id FROM rants WHERE id = r.target_id)
-          ELSE (SELECT author_id FROM comments WHERE id = r.target_id)
-        END as author_id,
-        CASE 
-          WHEN r.target_type = 'rant' THEN (SELECT u2.username FROM rants rn JOIN users u2 ON u2.id = rn.author_id WHERE rn.id = r.target_id)
-          ELSE (SELECT u3.username FROM comments cm JOIN users u3 ON u3.id = cm.author_id WHERE cm.id = r.target_id)
-        END as author_username
-      FROM reports r
-      JOIN users u ON u.id = r.reporter_id
-      ${where != null ? 'WHERE $where' : ''}
-      ORDER BY r.created_at DESC
-      LIMIT $limit OFFSET $offset
-    ''', args);
+    if (status != null) {
+      filter = filter.eq('status', status.toMap());
+    }
 
-    return rows.map((row) => ReportModel.fromMap(row)).toList();
+    final rows = await filter
+        .order('created_at', ascending: false)
+        .range(offset, offset + limit - 1);
+
+    final rawList = (rows as List<dynamic>)
+        .map((r) => Map<String, dynamic>.from(r as Map))
+        .toList();
+
+    final enriched = await _enrichReportTargets(rawList);
+    return enriched.map((r) => ReportModel.fromMap(r)).toList();
   }
 
   @override
   Future<List<Map<String, dynamic>>> getReportsGroupedByTarget({ReportStatus? status}) async {
-    final db = await _dbHelper.database;
-    final where = status != null ? 'WHERE r.status = ?' : '';
-    final args = status != null ? [status.toMap()] : null;
+    var filter = _supabase.from('reports').select();
 
-    final rows = await db.rawQuery('''
-      SELECT 
-        r.target_type,
-        r.target_id,
-        COUNT(*) as report_count,
-        MAX(r.created_at) as latest_report_time,
-        CASE 
-          WHEN r.target_type = 'rant' THEN (SELECT title FROM rants WHERE id = r.target_id)
-          ELSE (SELECT body FROM comments WHERE id = r.target_id)
-        END as target_snippet,
-        CASE 
-          WHEN r.target_type = 'rant' THEN (SELECT author_id FROM rants WHERE id = r.target_id)
-          ELSE (SELECT author_id FROM comments WHERE id = r.target_id)
-        END as author_id,
-        CASE 
-          WHEN r.target_type = 'rant' THEN (SELECT u.username FROM rants rn JOIN users u ON u.id = rn.author_id WHERE rn.id = r.target_id)
-          ELSE (SELECT u.username FROM comments cm JOIN users u ON u.id = cm.author_id WHERE cm.id = r.target_id)
-        END as author_username
-      FROM reports r
-      $where
-      GROUP BY r.target_type, r.target_id
-      ORDER BY report_count DESC, latest_report_time DESC
-    ''', args);
+    if (status != null) {
+      filter = filter.eq('status', status.toMap());
+    }
 
-    return rows;
+    final rows = await filter.order('created_at', ascending: false);
+    final rawList = (rows as List<dynamic>)
+        .map((r) => Map<String, dynamic>.from(r as Map))
+        .toList();
+
+    if (rawList.isEmpty) return [];
+
+    final grouped = <String, Map<String, dynamic>>{};
+    for (final r in rawList) {
+      final tType = r['target_type'] as String;
+      final tId = r['target_id'] as String;
+      final key = '$tType:$tId';
+      final createdAt = r['created_at'] as String;
+
+      if (!grouped.containsKey(key)) {
+        grouped[key] = {
+          'target_type': tType,
+          'target_id': tId,
+          'report_count': 1,
+          'latest_report_time': createdAt,
+        };
+      } else {
+        grouped[key]!['report_count'] = (grouped[key]!['report_count'] as int) + 1;
+        final existingLatest = grouped[key]!['latest_report_time'] as String;
+        if (createdAt.compareTo(existingLatest) > 0) {
+          grouped[key]!['latest_report_time'] = createdAt;
+        }
+      }
+    }
+
+    final enrichedGroups = await _enrichReportTargets(grouped.values.toList());
+    enrichedGroups.sort((a, b) {
+      final cmpCount = (b['report_count'] as int).compareTo(a['report_count'] as int);
+      if (cmpCount != 0) return cmpCount;
+      return (b['latest_report_time'] as String).compareTo(a['latest_report_time'] as String);
+    });
+
+    return enrichedGroups;
   }
 
   @override
   Future<List<ReportModel>> getReportsForTarget(ReportTargetType targetType, String targetId) async {
-    final db = await _dbHelper.database;
-    final rows = await db.rawQuery('''
-      SELECT 
-        r.*,
-        u.username as reporter_username
-      FROM reports r
-      JOIN users u ON u.id = r.reporter_id
-      WHERE r.target_type = ? AND r.target_id = ?
-      ORDER BY r.created_at DESC
-    ''', [targetType.toMap(), targetId]);
+    final rows = await _supabase
+        .from('reports')
+        .select('*, reporter:profiles!reports_reporter_id_fkey(username)')
+        .eq('target_type', targetType.toMap())
+        .eq('target_id', targetId)
+        .order('created_at', ascending: false);
 
-    return rows.map((r) => ReportModel.fromMap(r)).toList();
+    return (rows as List<dynamic>)
+        .map((r) => ReportModel.fromMap(Map<String, dynamic>.from(r as Map)))
+        .toList();
   }
 
   @override
-  Future<void> updateReportStatus(String reportId, ReportStatus status, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.update(
-      'reports',
-      {'status': status.toMap()},
-      where: 'id = ?',
-      whereArgs: [reportId],
-    );
+  Future<void> updateReportStatus(String reportId, ReportStatus status) async {
+    await _supabase
+        .from('reports')
+        .update({'status': status.toMap()})
+        .eq('id', reportId);
   }
 
   @override
   Future<void> updateReportsStatusForTarget(
     ReportTargetType targetType,
     String targetId,
-    ReportStatus status, {
-    Transaction? txn,
-  }) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.update(
-      'reports',
-      {'status': status.toMap()},
-      where: 'target_type = ? AND target_id = ?',
-      whereArgs: [targetType.toMap(), targetId],
-    );
+    ReportStatus status,
+  ) async {
+    if (status == ReportStatus.dismissed) {
+      await _supabase.rpc('dismiss_reports', params: {
+        'p_target_type': targetType.toMap(),
+        'p_target_id': targetId,
+      });
+    } else {
+      await _supabase
+          .from('reports')
+          .update({'status': status.toMap()})
+          .eq('target_type', targetType.toMap())
+          .eq('target_id', targetId);
+    }
   }
 
   @override
   Future<List<Map<String, dynamic>>> getReportsPerDay({int days = 7}) async {
-    final db = await _dbHelper.database;
-    final results = await db.rawQuery('''
-      SELECT SUBSTR(created_at, 1, 10) as report_date, COUNT(*) as count
-      FROM reports
-      GROUP BY SUBSTR(created_at, 1, 10)
-      ORDER BY report_date DESC
-      LIMIT ?
-    ''', [days]);
-    return results;
+    final rows = await _supabase.rpc('get_reports_per_day', params: {'p_days': days});
+    if (rows is List) {
+      return rows.map((r) => Map<String, dynamic>.from(r as Map)).toList();
+    }
+    return [];
   }
 
   @override
   Future<List<Map<String, dynamic>>> getTopReportedUsers({int limit = 5}) async {
-    final db = await _dbHelper.database;
-    final results = await db.rawQuery('''
-      SELECT 
-        target_author_id as user_id,
-        u.username,
-        u.role,
-        u.strikes,
-        u.status,
-        COUNT(*) as total_reports
-      FROM (
-        SELECT 
-          CASE 
-            WHEN r.target_type = 'rant' THEN (SELECT author_id FROM rants WHERE id = r.target_id)
-            ELSE (SELECT author_id FROM comments WHERE id = r.target_id)
-          END as target_author_id
-        FROM reports r
-      ) t
-      JOIN users u ON u.id = t.target_author_id
-      WHERE target_author_id IS NOT NULL
-      GROUP BY target_author_id
-      ORDER BY total_reports DESC
-      LIMIT ?
-    ''', [limit]);
-    return results;
+    final rows = await _supabase.rpc('get_top_reported_users', params: {'p_limit': limit});
+    if (rows is List) {
+      return rows.map((r) => Map<String, dynamic>.from(r as Map)).toList();
+    }
+    return [];
   }
 
   @override
   Future<int> getOpenReportCount() async {
-    final db = await _dbHelper.database;
-    final res = await db.rawQuery("SELECT COUNT(*) as count FROM reports WHERE status = 'open'");
-    return Sqflite.firstIntValue(res) ?? 0;
+    final rows = await _supabase
+        .from('reports')
+        .select('id')
+        .eq('status', 'open');
+    return (rows as List).length;
+  }
+
+  Future<List<Map<String, dynamic>>> _enrichReportTargets(List<Map<String, dynamic>> items) async {
+    if (items.isEmpty) return items;
+
+    final rantIds = items
+        .where((i) => i['target_type'] == 'rant')
+        .map((i) => i['target_id'] as String)
+        .toSet()
+        .toList();
+    final commentIds = items
+        .where((i) => i['target_type'] == 'comment')
+        .map((i) => i['target_id'] as String)
+        .toSet()
+        .toList();
+
+    final rantInfo = <String, Map<String, dynamic>>{};
+    if (rantIds.isNotEmpty) {
+      final rRows = await _supabase
+          .from('rants')
+          .select('id, title, author_id, profiles!rants_author_id_fkey(username)')
+          .inFilter('id', rantIds);
+      for (final r in (rRows as List<dynamic>)) {
+        final m = Map<String, dynamic>.from(r as Map);
+        rantInfo[m['id'] as String] = m;
+      }
+    }
+
+    final commentInfo = <String, Map<String, dynamic>>{};
+    if (commentIds.isNotEmpty) {
+      final cRows = await _supabase
+          .from('comments')
+          .select('id, body, author_id, profiles!comments_author_id_fkey(username)')
+          .inFilter('id', commentIds);
+      for (final c in (cRows as List<dynamic>)) {
+        final m = Map<String, dynamic>.from(c as Map);
+        commentInfo[m['id'] as String] = m;
+      }
+    }
+
+    return items.map((item) {
+      final copy = Map<String, dynamic>.from(item);
+      final tType = copy['target_type'] as String?;
+      final tId = copy['target_id'] as String?;
+      if (tType == 'rant' && tId != null && rantInfo.containsKey(tId)) {
+        final r = rantInfo[tId]!;
+        final prof = r['profiles'] is Map ? Map<String, dynamic>.from(r['profiles'] as Map) : null;
+        copy['target_snippet'] = r['title'];
+        copy['author_id'] = r['author_id'];
+        copy['author_username'] = prof?['username'];
+      } else if (tType == 'comment' && tId != null && commentInfo.containsKey(tId)) {
+        final c = commentInfo[tId]!;
+        final prof = c['profiles'] is Map ? Map<String, dynamic>.from(c['profiles'] as Map) : null;
+        copy['target_snippet'] = c['body'];
+        copy['author_id'] = c['author_id'];
+        copy['author_username'] = prof?['username'];
+      }
+      return copy;
+    }).toList();
   }
 }

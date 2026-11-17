@@ -1,56 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:picklerant/core/utils/password_hasher.dart';
 import 'package:picklerant/core/utils/validators.dart';
 import 'package:picklerant/core/utils/date_formatter.dart';
 import 'package:picklerant/data/models/models.dart';
 
 void main() {
-  group('PasswordHasher Tests', () {
-    test('generateSalt returns valid hex string with expected length', () {
-      final salt1 = PasswordHasher.generateSalt();
-      final salt2 = PasswordHasher.generateSalt();
-
-      expect(salt1, isNotEmpty);
-      expect(salt2, isNotEmpty);
-      expect(salt1, isNot(equals(salt2)));
-      // Default 16 bytes = 32 hex chars
-      expect(salt1.length, equals(32));
-      expect(RegExp(r'^[a-f0-9]+$').hasMatch(salt1), isTrue);
-    });
-
-    test('hashPassword produces consistent SHA-256 hash for same input', () {
-      const password = 'SuperSecretPickle123!';
-      final salt = PasswordHasher.generateSalt();
-
-      final hash1 = PasswordHasher.hashPassword(password, salt);
-      final hash2 = PasswordHasher.hashPassword(password, salt);
-
-      expect(hash1, equals(hash2));
-      expect(hash1.length, equals(64)); // SHA-256 is 64 hex characters
-    });
-
-    test('different salts produce different hashes for same password', () {
-      const password = 'SharedPassword!';
-      final salt1 = PasswordHasher.generateSalt();
-      final salt2 = PasswordHasher.generateSalt();
-
-      final hash1 = PasswordHasher.hashPassword(password, salt1);
-      final hash2 = PasswordHasher.hashPassword(password, salt2);
-
-      expect(hash1, isNot(equals(hash2)));
-    });
-
-    test('verifyPassword returns true for correct password and false for wrong', () {
-      const correctPw = 'DinkChampion2026!';
-      const wrongPw = 'WrongPassword!';
-      final salt = PasswordHasher.generateSalt();
-      final hash = PasswordHasher.hashPassword(correctPw, salt);
-
-      expect(PasswordHasher.verifyPassword(correctPw, salt, hash), isTrue);
-      expect(PasswordHasher.verifyPassword(wrongPw, salt, hash), isFalse);
-    });
-  });
-
   group('Validators Tests', () {
     test('validateEmail accepts valid email formats', () {
       expect(Validators.validateEmail('player@pickleball.com'), isNull);
@@ -124,8 +77,6 @@ void main() {
         id: 'u_101',
         username: 'test_player',
         email: 'test@player.com',
-        passwordHash: 'hash123',
-        salt: 'salt123',
         role: UserRole.user,
         skillLevel: SkillLevel.advanced,
         approvedRantCount: 2,
@@ -136,8 +87,8 @@ void main() {
       final updated = user.copyWith(approvedRantCount: 3);
       expect(updated.meetsTrustThreshold, isTrue); // >= 3 approved rants
 
-      final map = user.toMap();
-      final fromMapUser = UserModel.fromMap(map);
+      final map = user.toProfileMap();
+      final fromMapUser = UserModel.fromMap(map, emailOverride: user.email);
       expect(fromMapUser.id, equals(user.id));
       expect(fromMapUser.username, equals(user.username));
       expect(fromMapUser.role, equals(UserRole.user));

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/router/route_names.dart';
 import '../../providers/auth_provider.dart';
-import '../../services/seed_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -22,23 +22,31 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _handleNavigation() async {
-    // Seed database on first launch if needed
-    try {
-      await SeedService().seedIfNeeded();
-    } catch (_) {}
-
     await Future.delayed(const Duration(milliseconds: 1200));
     if (!mounted) return;
 
     final authProvider = context.read<AuthProvider>();
-    if (!authProvider.isInitialized) {
-      await Future.delayed(const Duration(milliseconds: 300));
+
+    // Wait for AuthProvider session restore to complete
+    while (!authProvider.isInitialized && mounted) {
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+    if (!mounted) return;
+
+    // Check active Supabase session
+    Session? currentSession;
+    try {
+      currentSession = Supabase.instance.client.auth.currentSession;
+    } catch (_) {}
+
+    if (currentSession != null && authProvider.currentUser == null) {
+      await authProvider.refreshSession();
       if (!mounted) return;
     }
 
     if (!authProvider.hasSeenOnboarding) {
       context.goNamed(RouteNames.onboarding);
-    } else if (authProvider.isAuthenticated) {
+    } else if (currentSession != null && authProvider.isAuthenticated) {
       context.goNamed(RouteNames.feed);
     } else {
       context.goNamed(RouteNames.login);

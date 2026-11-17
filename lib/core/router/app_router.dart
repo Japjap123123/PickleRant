@@ -19,9 +19,9 @@ import 'route_names.dart';
 
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final GlobalKey<NavigatorState> _feedNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'feedNav');
-final GlobalKey<NavigatorState> _searchNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'searchNav');
+final GlobalKey<NavigatorState> _leaderboardNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'leaderboardNav');
 final GlobalKey<NavigatorState> _createNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'createNav');
-final GlobalKey<NavigatorState> _notificationsNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'notifNav');
+final GlobalKey<NavigatorState> _searchNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'searchNav');
 final GlobalKey<NavigatorState> _profileNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'profileNav');
 
 GoRouter createRouter(AuthProvider authProvider) {
@@ -96,13 +96,13 @@ GoRouter createRouter(AuthProvider authProvider) {
         builder: (context, state) => const SignUpScreen(),
       ),
 
-      // Main Shell with 5 Tabs
+      // Main Shell with 5 Tabs: Home, Leaderboard, Create Rant, Search, Profile
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
           return MainShellScreen(navigationShell: navigationShell);
         },
         branches: [
-          // 0: Feed Branch
+          // 0: Home (Feed) Branch
           StatefulShellBranch(
             navigatorKey: _feedNavigatorKey,
             routes: [
@@ -114,19 +114,19 @@ GoRouter createRouter(AuthProvider authProvider) {
             ],
           ),
 
-          // 1: Search Branch
+          // 1: Leaderboard Branch
           StatefulShellBranch(
-            navigatorKey: _searchNavigatorKey,
+            navigatorKey: _leaderboardNavigatorKey,
             routes: [
               GoRoute(
-                path: '/search',
-                name: RouteNames.search,
-                builder: (context, state) => const SearchScreen(),
+                path: '/leaderboard',
+                name: RouteNames.leaderboard,
+                builder: (context, state) => const CourtLeaderboardScreen(),
               ),
             ],
           ),
 
-          // 2: Create Rant Branch
+          // 2: Create Rant Branch (center button)
           StatefulShellBranch(
             navigatorKey: _createNavigatorKey,
             routes: [
@@ -138,14 +138,14 @@ GoRouter createRouter(AuthProvider authProvider) {
             ],
           ),
 
-          // 3: Notifications Branch
+          // 3: Search Branch
           StatefulShellBranch(
-            navigatorKey: _notificationsNavigatorKey,
+            navigatorKey: _searchNavigatorKey,
             routes: [
               GoRoute(
-                path: '/notifications',
-                name: RouteNames.notifications,
-                builder: (context, state) => const NotificationsScreen(),
+                path: '/search',
+                name: RouteNames.search,
+                builder: (context, state) => const SearchScreen(),
               ),
             ],
           ),
@@ -164,7 +164,13 @@ GoRouter createRouter(AuthProvider authProvider) {
         ],
       ),
 
-      // Extra Screens pushed onto root navigator
+      // Extra Screens pushed onto root navigator (with back button)
+      GoRoute(
+        path: '/notifications',
+        name: RouteNames.notifications,
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const NotificationsScreen(),
+      ),
       GoRoute(
         path: '/rant/:id',
         name: RouteNames.rantDetail,
@@ -203,12 +209,6 @@ GoRouter createRouter(AuthProvider authProvider) {
         name: RouteNames.savedRants,
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const SavedRantsScreen(),
-      ),
-      GoRoute(
-        path: '/leaderboard',
-        name: RouteNames.leaderboard,
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const CourtLeaderboardScreen(),
       ),
       GoRoute(
         path: '/glossary',

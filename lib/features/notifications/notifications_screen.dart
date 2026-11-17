@@ -22,7 +22,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchNotifications();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _fetchNotifications();
+      }
+    });
   }
 
   void _fetchNotifications() {
@@ -137,7 +141,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         child: LoadingShimmer.card(height: 80),
                       ),
                     )
-                  : notifications.isEmpty
+                  : notifProvider.errorMessage != null && notifications.isEmpty
+                      ? Center(
+                          child: EmptyState(
+                            icon: Icons.wifi_off_rounded,
+                            title: notifProvider.errorMessage!,
+                            message: 'Unable to load notifications right now.',
+                            actionLabel: 'Retry',
+                            onActionPressed: _fetchNotifications,
+                          ),
+                        )
+                      : notifications.isEmpty
                       ? const Center(
                           child: EmptyState(
                             icon: Icons.notifications_none_rounded,

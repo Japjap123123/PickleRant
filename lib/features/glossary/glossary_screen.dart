@@ -13,11 +13,12 @@ class GlossaryScreen extends StatefulWidget {
 }
 
 class _GlossaryScreenState extends State<GlossaryScreen> {
-  final GlossaryRepository _glossaryRepo = SqliteGlossaryRepository();
+  final GlossaryRepository _glossaryRepo = SupabaseGlossaryRepository();
   final TextEditingController _searchController = TextEditingController();
 
   List<GlossaryTermModel> _terms = [];
   bool _isLoading = true;
+  bool _hasError = false;
   String _searchQuery = '';
 
   @override
@@ -33,7 +34,10 @@ class _GlossaryScreenState extends State<GlossaryScreen> {
   }
 
   Future<void> _loadTerms() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+    });
     try {
       final terms = _searchQuery.isEmpty
           ? await _glossaryRepo.getAllTerms()
@@ -43,10 +47,22 @@ class _GlossaryScreenState extends State<GlossaryScreen> {
         setState(() {
           _terms = terms;
           _isLoading = false;
+          _hasError = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No connection. Try again.'),
+            backgroundColor: AppColors.dangerRed,
+          ),
+        );
+      }
     }
   }
 
@@ -118,7 +134,17 @@ class _GlossaryScreenState extends State<GlossaryScreen> {
                         child: LoadingShimmer.card(height: 70),
                       ),
                     )
-                  : _terms.isEmpty
+                  : _hasError && _terms.isEmpty
+                      ? Center(
+                          child: EmptyState(
+                            icon: Icons.wifi_off_rounded,
+                            title: 'No connection. Try again.',
+                            message: 'Unable to load glossary terms right now.',
+                            actionLabel: 'Retry',
+                            onActionPressed: _loadTerms,
+                          ),
+                        )
+                      : _terms.isEmpty
                       ? const Center(
                           child: EmptyState(
                             icon: Icons.menu_book_outlined,

@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:picklerant/data/models/models.dart';
 import 'package:picklerant/data/repositories/repositories.dart';
 import 'package:picklerant/services/auth_service.dart';
-import 'package:sqflite/sqflite.dart';
 
 class FakeUserRepository implements UserRepository {
   final Map<String, UserModel> users = {};
@@ -14,19 +13,19 @@ class FakeUserRepository implements UserRepository {
   @override
   Future<UserModel?> getUserByUsername(String username) async => null;
   @override
-  Future<void> createUser(UserModel user, {Transaction? txn}) async => users[user.id] = user;
+  Future<void> createUser(UserModel user) async => users[user.id] = user;
   @override
-  Future<void> updateUser(UserModel user, {Transaction? txn}) async => users[user.id] = user;
+  Future<void> updateUser(UserModel user) async => users[user.id] = user;
   @override
   Future<List<UserModel>> getAllUsers({String? query, UserRole? role, UserStatus? status, int limit = 50, int offset = 0}) async => users.values.toList();
   @override
-  Future<void> updateStrikes(String userId, int strikes, {Transaction? txn}) async {}
+  Future<void> updateStrikes(String userId, int strikes) async {}
   @override
-  Future<void> updateStatus(String userId, UserStatus status, {DateTime? suspendedUntil, Transaction? txn}) async {}
+  Future<void> updateStatus(String userId, UserStatus status, {DateTime? suspendedUntil}) async {}
   @override
-  Future<void> updateRole(String userId, UserRole role, {Transaction? txn}) async {}
+  Future<void> updateRole(String userId, UserRole role) async {}
   @override
-  Future<void> incrementApprovedRants(String userId, {Transaction? txn}) async {}
+  Future<void> incrementApprovedRants(String userId) async {}
   @override
   Future<int> getUserCount() async => users.length;
 }
@@ -123,13 +122,13 @@ class FakeRantRepository implements RantRepository {
   @override
   Future<List<RantModel>> getPendingRants({int limit = 50, int offset = 0, bool showRealAuthor = true}) async => [];
   @override
-  Future<void> createRant(RantModel rant, {Transaction? txn}) async => rants[rant.id] = rant;
+  Future<void> createRant(RantModel rant) async => rants[rant.id] = rant;
   @override
-  Future<void> updateRant(RantModel rant, {Transaction? txn}) async => rants[rant.id] = rant;
+  Future<void> updateRant(RantModel rant) async => rants[rant.id] = rant;
   @override
-  Future<void> updateRantStatus(String rantId, RantStatus status, {String? removalReason, Transaction? txn}) async {}
+  Future<void> updateRantStatus(String rantId, RantStatus status, {String? removalReason}) async {}
   @override
-  Future<void> deleteRant(String rantId, {Transaction? txn}) async => rants.remove(rantId);
+  Future<void> deleteRant(String rantId) async => rants.remove(rantId);
   @override
   Future<List<Map<String, dynamic>>> getCourtLeaderboard({int limit = 10}) async => [];
   @override
@@ -165,8 +164,6 @@ void main() {
         id: 'user_a',
         username: 'pickle_queen',
         email: 'queen@court.com',
-        passwordHash: 'hashA',
-        salt: 'saltA',
         role: UserRole.user,
         skillLevel: SkillLevel.intermediate,
         bio: 'Old bio',
@@ -182,8 +179,6 @@ void main() {
         id: 'user_b',
         username: 'court_banger',
         email: 'banger@court.com',
-        passwordHash: 'hashB',
-        salt: 'saltB',
         role: UserRole.user,
         skillLevel: SkillLevel.advanced,
         createdAt: DateTime.now(),

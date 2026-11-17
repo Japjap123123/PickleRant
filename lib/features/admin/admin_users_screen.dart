@@ -25,6 +25,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
 
   List<UserModel> _users = [];
   bool _isLoading = true;
+  bool _hasError = false;
 
   UserRole? _filterRole;
   UserStatus? _filterStatus;
@@ -42,7 +43,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
   }
 
   Future<void> _loadUsers() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+    });
     final admin = context.read<AuthProvider>().currentUser;
     if (admin == null || !admin.isAdmin) return;
 
@@ -57,11 +61,21 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
         setState(() {
           _users = list;
           _isLoading = false;
+          _hasError = false;
         });
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No connection. Try again.'),
+            backgroundColor: AppColors.dangerRed,
+          ),
+        );
       }
     }
   }
@@ -168,7 +182,17 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                         child: LoadingShimmer.card(height: 75),
                       ),
                     )
-                  : _users.isEmpty
+                  : _hasError && _users.isEmpty
+                      ? Center(
+                          child: EmptyState(
+                            icon: Icons.wifi_off_rounded,
+                            title: 'No connection. Try again.',
+                            message: 'Unable to load users right now.',
+                            actionLabel: 'Retry',
+                            onActionPressed: _loadUsers,
+                          ),
+                        )
+                      : _users.isEmpty
                       ? const Center(
                           child: EmptyState(
                             icon: Icons.person_off_outlined,

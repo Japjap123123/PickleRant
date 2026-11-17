@@ -1,26 +1,27 @@
-import 'package:sqflite/sqflite.dart';
-import '../database/database_helper.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
 
 abstract class NotificationRepository {
-  Future<void> createNotification(AppNotificationModel notif, {Transaction? txn});
+  Future<void> createNotification(AppNotificationModel notif);
   Future<List<AppNotificationModel>> getUserNotifications(String userId, {int limit = 50, int offset = 0});
   Future<int> getUnreadCount(String userId);
-  Future<void> markAsRead(String id, {Transaction? txn});
-  Future<void> markAllAsRead(String userId, {Transaction? txn});
-  Future<void> deleteNotification(String id, {Transaction? txn});
+  Future<void> markAsRead(String id);
+  Future<void> markAllAsRead(String userId);
+  Future<void> deleteNotification(String id);
 }
 
-class SqliteNotificationRepository implements NotificationRepository {
-  final DatabaseHelper _dbHelper;
+class SupabaseNotificationRepository implements NotificationRepository {
+  final SupabaseClient? _client;
 
-  SqliteNotificationRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+  SupabaseNotificationRepository({SupabaseClient? client}) : _client = _resolveClient(client);
+
+  static SupabaseClient? _resolveClient(SupabaseClient? client) => client;
+
+  SupabaseClient get _supabase => _client ?? Supabase.instance.client;
 
   @override
-  Future<void> createNotification(AppNotificationModel notif, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.insert('notifications', notif.toMap());
+  Future<void> createNotification(AppNotificationModel notif) async {
+    // Notifications are created on the server via DB triggers and SECURITY DEFINER RPCs.
   }
 
   @override
@@ -29,57 +30,50 @@ class SqliteNotificationRepository implements NotificationRepository {
     int limit = 50,
     int offset = 0,
   }) async {
-    final db = await _dbHelper.database;
-    final rows = await db.query(
-      'notifications',
-      where: 'user_id = ?',
-      whereArgs: [userId],
-      orderBy: 'created_at DESC',
-      limit: limit,
-      offset: offset,
-    );
-    return rows.map((r) => AppNotificationModel.fromMap(r)).toList();
+    final rows = await _supabase
+        .from('notifications')
+        .select()
+        .eq('user_id', userId)
+        .order('created_at', ascending: false)
+        .range(offset, offset + limit - 1);
+
+    return (rows as List<dynamic>)
+        .map((r) => AppNotificationModel.fromMap(Map<String, dynamic>.from(r as Map)))
+        .toList();
   }
 
   @override
   Future<int> getUnreadCount(String userId) async {
-    final db = await _dbHelper.database;
-    final res = await db.rawQuery(
-      'SELECT COUNT(*) as count FROM notifications WHERE user_id = ? AND is_read = 0',
-      [userId],
-    );
-    return Sqflite.firstIntValue(res) ?? 0;
+    final rows = await _supabase
+        .from('notifications')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('is_read', false);
+    return (rows as List).length;
   }
 
   @override
-  Future<void> markAsRead(String id, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.update(
-      'notifications',
-      {'is_read': 1},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+  Future<void> markAsRead(String id) async {
+    await _supabase
+        .from('notifications')
+        .update({'is_read': true})
+        .eq('id', id);
   }
 
   @override
-  Future<void> markAllAsRead(String userId, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.update(
-      'notifications',
-      {'is_read': 1},
-      where: 'user_id = ?',
-      whereArgs: [userId],
-    );
+  Future<void> markAllAsRead(String userId) async {
+    await _supabase
+        .from('notifications')
+        .update({'is_read': true})
+        .eq('user_id', userId)
+        .eq('is_read', false);
   }
 
   @override
-  Future<void> deleteNotification(String id, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.delete(
-      'notifications',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+  Future<void> deleteNotification(String id) async {
+    await _supabase
+        .from('notifications')
+        .delete()
+        .eq('id', id);
   }
 }

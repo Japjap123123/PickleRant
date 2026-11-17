@@ -43,6 +43,13 @@ class _ModDashboardScreenState extends State<ModDashboardScreen> {
     }
   }
 
+  Future<void> _navigateAndRefresh(String routeName) async {
+    await context.pushNamed(routeName);
+    if (mounted) {
+      _loadCounts();
+    }
+  }
+
   Widget _buildMetricCard({
     required BuildContext context,
     required String title,
@@ -199,7 +206,7 @@ class _ModDashboardScreenState extends State<ModDashboardScreen> {
                       value: '${_counts?.pendingCount ?? 0}',
                       icon: Icons.hourglass_top_rounded,
                       color: AppColors.warningOrange,
-                      onTap: () => context.pushNamed(RouteNames.modPending),
+                      onTap: () => _navigateAndRefresh(RouteNames.modPending),
                     ),
                     const SizedBox(width: 10),
                     _buildMetricCard(
@@ -208,7 +215,7 @@ class _ModDashboardScreenState extends State<ModDashboardScreen> {
                       value: '${_counts?.openReportsCount ?? 0}',
                       icon: Icons.report_problem_rounded,
                       color: AppColors.dangerRed,
-                      onTap: () => context.pushNamed(RouteNames.modReports),
+                      onTap: () => _navigateAndRefresh(RouteNames.modReports),
                     ),
                     const SizedBox(width: 10),
                     _buildMetricCard(
@@ -217,7 +224,7 @@ class _ModDashboardScreenState extends State<ModDashboardScreen> {
                       value: '${_counts?.actionsThisWeekCount ?? 0}',
                       icon: Icons.history_rounded,
                       color: AppColors.infoBlue,
-                      onTap: () => context.pushNamed(RouteNames.modLogs),
+                      onTap: () => _navigateAndRefresh(RouteNames.modLogs),
                     ),
                   ],
                 ),
@@ -252,7 +259,7 @@ class _ModDashboardScreenState extends State<ModDashboardScreen> {
                         backgroundColor: AppColors.warningOrange,
                         child: const Icon(Icons.chevron_right),
                       ),
-                      onTap: () => context.pushNamed(RouteNames.modPending),
+                      onTap: () => _navigateAndRefresh(RouteNames.modPending),
                     ),
                     const Divider(height: 1),
                     ListTile(
@@ -271,7 +278,7 @@ class _ModDashboardScreenState extends State<ModDashboardScreen> {
                         backgroundColor: AppColors.dangerRed,
                         child: const Icon(Icons.chevron_right),
                       ),
-                      onTap: () => context.pushNamed(RouteNames.modReports),
+                      onTap: () => _navigateAndRefresh(RouteNames.modReports),
                     ),
                     const Divider(height: 1),
                     ListTile(
@@ -286,7 +293,7 @@ class _ModDashboardScreenState extends State<ModDashboardScreen> {
                       title: const Text('Moderation Audit Log', style: TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: const Text('Complete log of approvals, strikes, suspensions, and removals.'),
                       trailing: const Icon(Icons.chevron_right),
-                      onTap: () => context.pushNamed(RouteNames.modLogs),
+                      onTap: () => _navigateAndRefresh(RouteNames.modLogs),
                     ),
                     const Divider(height: 1),
                     ListTile(
@@ -301,7 +308,7 @@ class _ModDashboardScreenState extends State<ModDashboardScreen> {
                       title: const Text('Moderation Analytics & Stats', style: TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: const Text('Mood distribution, dispute trends, and top reported players.'),
                       trailing: const Icon(Icons.chevron_right),
-                      onTap: () => context.pushNamed(RouteNames.modStats),
+                      onTap: () => _navigateAndRefresh(RouteNames.modStats),
                     ),
                   ],
                 ),

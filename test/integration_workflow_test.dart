@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:picklerant/core/utils/password_hasher.dart';
 import 'package:picklerant/data/models/models.dart';
 import 'package:picklerant/data/repositories/repositories.dart';
 import 'package:picklerant/services/auth_service.dart';
@@ -8,7 +7,6 @@ import 'package:picklerant/services/keyword_filter_service.dart';
 import 'package:picklerant/services/moderation_service.dart';
 import 'package:picklerant/services/notification_service.dart';
 import 'package:picklerant/services/rant_service.dart';
-import 'package:sqflite/sqflite.dart';
 
 // In-Memory Repositories for End-to-End Workflow Testing
 
@@ -32,28 +30,28 @@ class InMemoryUserRepository implements UserRepository {
     return null;
   }
   @override
-  Future<void> createUser(UserModel user, {Transaction? txn}) async => users[user.id] = user;
+  Future<void> createUser(UserModel user) async => users[user.id] = user;
   @override
-  Future<void> updateUser(UserModel user, {Transaction? txn}) async => users[user.id] = user;
+  Future<void> updateUser(UserModel user) async => users[user.id] = user;
   @override
   Future<List<UserModel>> getAllUsers({String? query, UserRole? role, UserStatus? status, int limit = 50, int offset = 0}) async => users.values.toList();
   @override
-  Future<void> updateStrikes(String userId, int strikes, {Transaction? txn}) async {
+  Future<void> updateStrikes(String userId, int strikes) async {
     final u = users[userId];
     if (u != null) users[userId] = u.copyWith(strikes: strikes);
   }
   @override
-  Future<void> updateStatus(String userId, UserStatus status, {DateTime? suspendedUntil, Transaction? txn}) async {
+  Future<void> updateStatus(String userId, UserStatus status, {DateTime? suspendedUntil}) async {
     final u = users[userId];
     if (u != null) users[userId] = u.copyWith(status: status, suspendedUntil: suspendedUntil);
   }
   @override
-  Future<void> updateRole(String userId, UserRole role, {Transaction? txn}) async {
+  Future<void> updateRole(String userId, UserRole role) async {
     final u = users[userId];
     if (u != null) users[userId] = u.copyWith(role: role);
   }
   @override
-  Future<void> incrementApprovedRants(String userId, {Transaction? txn}) async {
+  Future<void> incrementApprovedRants(String userId) async {
     final u = users[userId];
     if (u != null) users[userId] = u.copyWith(approvedRantCount: u.approvedRantCount + 1);
   }
@@ -117,13 +115,13 @@ class InMemoryRantRepository implements RantRepository {
   }
 
   @override
-  Future<void> createRant(RantModel rant, {Transaction? txn}) async => rants[rant.id] = rant;
+  Future<void> createRant(RantModel rant) async => rants[rant.id] = rant;
 
   @override
-  Future<void> updateRant(RantModel rant, {Transaction? txn}) async => rants[rant.id] = rant;
+  Future<void> updateRant(RantModel rant) async => rants[rant.id] = rant;
 
   @override
-  Future<void> updateRantStatus(String rantId, RantStatus status, {String? removalReason, Transaction? txn}) async {
+  Future<void> updateRantStatus(String rantId, RantStatus status, {String? removalReason}) async {
     final r = rants[rantId];
     if (r != null) {
       rants[rantId] = r.copyWith(status: status, removalReason: removalReason);
@@ -131,7 +129,7 @@ class InMemoryRantRepository implements RantRepository {
   }
 
   @override
-  Future<void> deleteRant(String rantId, {Transaction? txn}) async => rants.remove(rantId);
+  Future<void> deleteRant(String rantId) async => rants.remove(rantId);
 
   @override
   Future<List<Map<String, dynamic>>> getCourtLeaderboard({int limit = 10}) async => [];
@@ -160,7 +158,7 @@ class InMemoryReactionRepository implements ReactionRepository {
   Future<ReactionModel?> getReaction(String rantId, String userId) async => reactions['$rantId:$userId'];
 
   @override
-  Future<ReactionType?> toggleReaction(String rantId, String userId, ReactionType type, {Transaction? txn}) async {
+  Future<ReactionType?> toggleReaction(String rantId, String userId, ReactionType type) async {
     final key = '$rantId:$userId';
     if (reactions.containsKey(key)) {
       if (reactions[key]!.type == type) {
@@ -177,7 +175,7 @@ class InMemoryReactionRepository implements ReactionRepository {
   }
 
   @override
-  Future<void> removeReaction(String rantId, String userId, {Transaction? txn}) async => reactions.remove('$rantId:$userId');
+  Future<void> removeReaction(String rantId, String userId) async => reactions.remove('$rantId:$userId');
 
   @override
   Future<Map<ReactionType, int>> getReactionCounts(String rantId) async => {};
@@ -195,13 +193,13 @@ class InMemoryCommentRepository implements CommentRepository {
   Future<CommentModel?> getCommentById(String id) async => comments[id];
 
   @override
-  Future<void> createComment(CommentModel comment, {Transaction? txn}) async => comments[comment.id] = comment;
+  Future<void> createComment(CommentModel comment) async => comments[comment.id] = comment;
 
   @override
-  Future<void> updateCommentStatus(String commentId, CommentStatus status, {Transaction? txn}) async {}
+  Future<void> updateCommentStatus(String commentId, CommentStatus status) async {}
 
   @override
-  Future<void> deleteComment(String commentId, {Transaction? txn}) async => comments.remove(commentId);
+  Future<void> deleteComment(String commentId) async => comments.remove(commentId);
 
   @override
   Future<int> getCommentCountForRant(String rantId) async => comments.values.where((c) => c.rantId == rantId).length;
@@ -221,7 +219,7 @@ class InMemoryBookmarkRepository implements BookmarkRepository {
       bookmarks.where((b) => b.startsWith('$userId:')).map((b) => b.split(':')[1]).toList();
 
   @override
-  Future<bool> toggleBookmark(String userId, String rantId, {Transaction? txn}) async {
+  Future<bool> toggleBookmark(String userId, String rantId) async {
     final key = '$userId:$rantId';
     if (bookmarks.contains(key)) {
       bookmarks.remove(key);
@@ -237,7 +235,7 @@ class InMemoryReportRepository implements ReportRepository {
   final Map<String, ReportModel> reports = {};
 
   @override
-  Future<void> createReport(ReportModel report, {Transaction? txn}) async => reports[report.id] = report;
+  Future<void> createReport(ReportModel report) async => reports[report.id] = report;
   @override
   Future<bool> hasUserReported(String reporterId, ReportTargetType targetType, String targetId) async => false;
   @override
@@ -247,9 +245,9 @@ class InMemoryReportRepository implements ReportRepository {
   @override
   Future<List<ReportModel>> getReportsForTarget(ReportTargetType targetType, String targetId) async => [];
   @override
-  Future<void> updateReportStatus(String reportId, ReportStatus status, {Transaction? txn}) async {}
+  Future<void> updateReportStatus(String reportId, ReportStatus status) async {}
   @override
-  Future<void> updateReportsStatusForTarget(ReportTargetType targetType, String targetId, ReportStatus status, {Transaction? txn}) async {}
+  Future<void> updateReportsStatusForTarget(ReportTargetType targetType, String targetId, ReportStatus status) async {}
   @override
   Future<List<Map<String, dynamic>>> getReportsPerDay({int days = 7}) async => [];
   @override
@@ -262,7 +260,7 @@ class InMemoryLogRepository implements ModerationLogRepository {
   final List<ModerationLogModel> logs = [];
 
   @override
-  Future<void> logAction(ModerationLogModel log, {Transaction? txn}) async => logs.add(log);
+  Future<void> logAction(ModerationLogModel log) async => logs.add(log);
   @override
   Future<List<ModerationLogModel>> getAllLogs({int limit = 50, int offset = 0}) async => logs;
   @override
@@ -273,17 +271,17 @@ class InMemoryNotificationRepository implements NotificationRepository {
   final List<AppNotificationModel> notifs = [];
 
   @override
-  Future<void> createNotification(AppNotificationModel notif, {Transaction? txn}) async => notifs.add(notif);
+  Future<void> createNotification(AppNotificationModel notif) async => notifs.add(notif);
   @override
   Future<List<AppNotificationModel>> getUserNotifications(String userId, {int limit = 50, int offset = 0}) async => notifs.where((n) => n.userId == userId).toList();
   @override
   Future<int> getUnreadCount(String userId) async => notifs.where((n) => n.userId == userId && !n.isRead).length;
   @override
-  Future<void> markAsRead(String id, {Transaction? txn}) async {}
+  Future<void> markAsRead(String id) async {}
   @override
-  Future<void> markAllAsRead(String userId, {Transaction? txn}) async {}
+  Future<void> markAllAsRead(String userId) async {}
   @override
-  Future<void> deleteNotification(String id, {Transaction? txn}) async {}
+  Future<void> deleteNotification(String id) async {}
 }
 
 void main() {
@@ -347,8 +345,6 @@ void main() {
         id: 'mod_dink_master',
         username: 'head_moderator',
         email: 'mod@picklerant.com',
-        passwordHash: PasswordHasher.hashPassword('ModPass123!', 'salt_mod'),
-        salt: 'salt_mod',
         role: UserRole.moderator,
         createdAt: DateTime.now(),
       );
@@ -441,8 +437,6 @@ void main() {
         id: 'fan_01',
         username: 'dink_fanatic',
         email: 'fan@court.com',
-        passwordHash: 'hash',
-        salt: 'salt',
         role: UserRole.user,
         createdAt: DateTime.now(),
       );

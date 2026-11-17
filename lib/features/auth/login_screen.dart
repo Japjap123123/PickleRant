@@ -141,14 +141,15 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 18),
                   ],
 
-                  // Email or Username
+                  // Email
                   AppTextField(
                     controller: _identifierController,
-                    label: 'Email or Username',
-                    hint: 'e.g. dink_master or player@picklerant.com',
-                    prefixIcon: const Icon(Icons.person_outline, size: 20),
+                    label: 'Email',
+                    hint: 'e.g. player@picklerant.com',
+                    keyboardType: TextInputType.emailAddress,
+                    prefixIcon: const Icon(Icons.email_outlined, size: 20),
                     textInputAction: TextInputAction.next,
-                    validator: (val) => Validators.validateRequired(val, 'Email or username'),
+                    validator: Validators.validateEmail,
                   ),
                   const SizedBox(height: 16),
 

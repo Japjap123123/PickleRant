@@ -15,9 +15,10 @@ class CourtLeaderboardScreen extends StatefulWidget {
 }
 
 class _CourtLeaderboardScreenState extends State<CourtLeaderboardScreen> {
-  final RantRepository _rantRepo = SqliteRantRepository();
+  final RantRepository _rantRepo = SupabaseRantRepository();
   List<Map<String, dynamic>> _leaderboard = [];
   bool _isLoading = true;
+  bool _hasError = false;
 
   @override
   void initState() {
@@ -26,17 +27,32 @@ class _CourtLeaderboardScreenState extends State<CourtLeaderboardScreen> {
   }
 
   Future<void> _loadLeaderboard() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+    });
     try {
       final list = await _rantRepo.getCourtLeaderboard(limit: 25);
       if (mounted) {
         setState(() {
           _leaderboard = list;
           _isLoading = false;
+          _hasError = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No connection. Try again.'),
+            backgroundColor: AppColors.dangerRed,
+          ),
+        );
+      }
     }
   }
 
@@ -47,6 +63,7 @@ class _CourtLeaderboardScreenState extends State<CourtLeaderboardScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text('Court Heat Leaderboard'),
       ),
       body: RefreshIndicator(
@@ -61,7 +78,17 @@ class _CourtLeaderboardScreenState extends State<CourtLeaderboardScreen> {
                   child: LoadingShimmer.card(height: 75),
                 ),
               )
-            : _leaderboard.isEmpty
+            : _hasError && _leaderboard.isEmpty
+                ? Center(
+                    child: EmptyState(
+                      icon: Icons.wifi_off_rounded,
+                      title: 'No connection. Try again.',
+                      message: 'Unable to load the court leaderboard right now.',
+                      actionLabel: 'Retry',
+                      onActionPressed: _loadLeaderboard,
+                    ),
+                  )
+                : _leaderboard.isEmpty
                 ? const Center(
                     child: EmptyState(
                       icon: Icons.leaderboard_outlined,
@@ -134,7 +161,7 @@ class _CourtLeaderboardScreenState extends State<CourtLeaderboardScreen> {
                         child: InkWell(
                           borderRadius: BorderRadius.circular(14),
                           onTap: () {
-                            context.pushNamed(RouteNames.search);
+                            context.goNamed(RouteNames.search);
                           },
                           child: Padding(
                             padding: const EdgeInsets.all(14),

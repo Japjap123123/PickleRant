@@ -1,63 +1,60 @@
-import 'package:sqflite/sqflite.dart';
-import '../database/database_helper.dart';
-import '../models/models.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 abstract class BookmarkRepository {
   Future<bool> isBookmarked(String userId, String rantId);
-  Future<bool> toggleBookmark(String userId, String rantId, {Transaction? txn});
+  Future<bool> toggleBookmark(String userId, String rantId);
   Future<List<String>> getBookmarkedRantIds(String userId);
 }
 
-class SqliteBookmarkRepository implements BookmarkRepository {
-  final DatabaseHelper _dbHelper;
+class SupabaseBookmarkRepository implements BookmarkRepository {
+  final SupabaseClient? _client;
 
-  SqliteBookmarkRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+  SupabaseBookmarkRepository({SupabaseClient? client}) : _client = _resolveClient(client);
+
+  static SupabaseClient? _resolveClient(SupabaseClient? client) => client;
+
+  SupabaseClient get _supabase => _client ?? Supabase.instance.client;
 
   @override
   Future<bool> isBookmarked(String userId, String rantId) async {
-    final db = await _dbHelper.database;
-    final rows = await db.query(
-      'bookmarks',
-      where: 'user_id = ? AND rant_id = ?',
-      whereArgs: [userId, rantId],
-      limit: 1,
-    );
-    return rows.isNotEmpty;
+    final row = await _supabase
+        .from('bookmarks')
+        .select('rant_id')
+        .eq('user_id', userId)
+        .eq('rant_id', rantId)
+        .maybeSingle();
+    return row != null;
   }
 
   @override
-  Future<bool> toggleBookmark(String userId, String rantId, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
+  Future<bool> toggleBookmark(String userId, String rantId) async {
     final exists = await isBookmarked(userId, rantId);
     if (exists) {
-      await executor.delete(
-        'bookmarks',
-        where: 'user_id = ? AND rant_id = ?',
-        whereArgs: [userId, rantId],
-      );
+      await _supabase
+          .from('bookmarks')
+          .delete()
+          .eq('user_id', userId)
+          .eq('rant_id', rantId);
       return false;
     } else {
-      final model = BookmarkModel(
-        userId: userId,
-        rantId: rantId,
-        createdAt: DateTime.now(),
-      );
-      await executor.insert('bookmarks', model.toMap());
+      await _supabase.from('bookmarks').insert({
+        'user_id': userId,
+        'rant_id': rantId,
+      });
       return true;
     }
   }
 
   @override
   Future<List<String>> getBookmarkedRantIds(String userId) async {
-    final db = await _dbHelper.database;
-    final rows = await db.query(
-      'bookmarks',
-      columns: ['rant_id'],
-      where: 'user_id = ?',
-      whereArgs: [userId],
-      orderBy: 'created_at DESC',
-    );
-    return rows.map((r) => r['rant_id'] as String).toList();
+    final rows = await _supabase
+        .from('bookmarks')
+        .select('rant_id')
+        .eq('user_id', userId)
+        .order('created_at', ascending: false);
+
+    return (rows as List<dynamic>)
+        .map((r) => (r as Map)['rant_id'] as String)
+        .toList();
   }
 }

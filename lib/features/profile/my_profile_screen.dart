@@ -59,9 +59,9 @@ class UserProfileScreen extends StatefulWidget {
 class _UserProfileScreenState extends State<UserProfileScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  final RantRepository _rantRepo = SqliteRantRepository();
-  final UserRepository _userRepo = SqliteUserRepository();
-  final CommentRepository _commentRepo = SqliteCommentRepository();
+  final RantRepository _rantRepo = SupabaseRantRepository();
+  final UserRepository _userRepo = SupabaseUserRepository();
+  final CommentRepository _commentRepo = SupabaseCommentRepository();
 
   UserModel? _profileUser;
   bool _isLoadingUser = true;
@@ -114,51 +114,69 @@ class _UserProfileScreenState extends State<UserProfileScreen>
     final currentUserId = auth.currentUser?.id;
     final isOwner = currentUserId == widget.userId;
 
-    // 1. Fetch user model
-    if (isOwner && auth.currentUser != null) {
-      _profileUser = auth.currentUser;
-    } else {
-      _profileUser = await _userRepo.getUserById(widget.userId);
-    }
+    try {
+      // 1. Fetch user model
+      if (isOwner) {
+        await auth.refreshSession();
+        _profileUser = auth.currentUser ?? await _userRepo.getUserById(widget.userId);
+      } else {
+        _profileUser = await _userRepo.getUserById(widget.userId);
+      }
 
-    if (mounted) {
-      setState(() => _isLoadingUser = false);
-    }
+      if (mounted) {
+        setState(() => _isLoadingUser = false);
+      }
 
-    if (_profileUser == null) return;
+      if (_profileUser == null) return;
 
-    // 2. Fetch stats
-    final stats = await _rantRepo.getUserStats(widget.userId);
+      // 2. Fetch stats
+      final stats = await _rantRepo.getUserStats(widget.userId);
 
-    // 3. Fetch rants (owner sees all including pending & anon; visitor sees only approved non-anonymous)
-    final rants = await _rantRepo.getUserRants(
-      widget.userId,
-      currentUserId: currentUserId,
-      showRealAuthor: auth.isModerator,
-    );
-
-    // 4. Fetch saved rants (only relevant for owner)
-    List<RantModel> saved = [];
-    if (isOwner) {
-      saved = await _rantRepo.getSavedRants(
+      // 3. Fetch rants (owner sees all including pending & anon; visitor sees only approved non-anonymous)
+      final rants = await _rantRepo.getUserRants(
         widget.userId,
+        currentUserId: currentUserId,
         showRealAuthor: auth.isModerator,
       );
-    }
 
-    // 5. Fetch activity (comments)
-    final comments = await _commentRepo.getUserComments(widget.userId);
+      // 4. Fetch saved rants (only relevant for owner)
+      List<RantModel> saved = [];
+      if (isOwner) {
+        saved = await _rantRepo.getSavedRants(
+          widget.userId,
+          showRealAuthor: auth.isModerator,
+        );
+      }
 
-    if (mounted) {
-      setState(() {
-        _userStats = stats;
-        _rants = rants;
-        _savedRants = saved;
-        _activityComments = comments;
-        _isLoadingRants = false;
-        _isLoadingSaved = false;
-        _isLoadingActivity = false;
-      });
+      // 5. Fetch activity (comments)
+      final comments = await _commentRepo.getUserComments(widget.userId);
+
+      if (mounted) {
+        setState(() {
+          _userStats = stats;
+          _rants = rants;
+          _savedRants = saved;
+          _activityComments = comments;
+          _isLoadingRants = false;
+          _isLoadingSaved = false;
+          _isLoadingActivity = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoadingUser = false;
+          _isLoadingRants = false;
+          _isLoadingSaved = false;
+          _isLoadingActivity = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No connection. Try again.'),
+            backgroundColor: AppColors.dangerRed,
+          ),
+        );
+      }
     }
   }
 

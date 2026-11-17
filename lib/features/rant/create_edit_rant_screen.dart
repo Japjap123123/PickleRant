@@ -1,16 +1,14 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/router/route_names.dart';
 import '../../data/models/models.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/rant_service.dart';
+import '../../services/storage_service.dart';
 import '../../widgets/app_text_field.dart';
 import '../../widgets/intensity_meter.dart';
 import '../../widgets/mood_chip.dart';
@@ -32,6 +30,7 @@ class CreateEditRantScreen extends StatefulWidget {
 class _CreateEditRantScreenState extends State<CreateEditRantScreen> {
   final _formKey = GlobalKey<FormState>();
   final RantService _rantService = RantService();
+  final StorageService _storageService = StorageService();
 
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _bodyController = TextEditingController();
@@ -44,6 +43,7 @@ class _CreateEditRantScreenState extends State<CreateEditRantScreen> {
   String? _imagePath;
 
   bool _isLoading = false;
+  bool _isUploadingImage = false;
   bool _isPreviewMode = false;
   List<String> _courtSuggestions = [];
 
@@ -132,22 +132,52 @@ class _CreateEditRantScreenState extends State<CreateEditRantScreen> {
   }
 
   Future<void> _pickImage() async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1024,
-      maxHeight: 1024,
-      imageQuality: 85,
-    );
+    final user = context.read<AuthProvider>().currentUser;
+    if (user == null) return;
 
-    if (pickedFile != null) {
-      final appDir = await getApplicationDocumentsDirectory();
-      final fileName = 'rant_img_${const Uuid().v4()}.jpg';
-      final savedImage = await File(pickedFile.path).copy('${appDir.path}/$fileName');
+    try {
+      final picker = ImagePicker();
+      // Keep existing compression step before upload
+      final pickedFile = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
 
-      setState(() {
-        _imagePath = savedImage.path;
-      });
+      if (pickedFile != null) {
+        setState(() => _isUploadingImage = true);
+
+        final previousUrl = _imagePath;
+        final publicUrl = await _storageService.uploadRantImage(
+          userId: user.id,
+          file: pickedFile,
+        );
+
+        if (previousUrl != null && previousUrl.startsWith('http')) {
+          await _storageService.deleteByPublicUrl(
+            bucket: StorageService.rantImagesBucket,
+            publicUrl: previousUrl,
+          );
+        }
+
+        if (mounted) {
+          setState(() {
+            _imagePath = publicUrl;
+            _isUploadingImage = false;
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isUploadingImage = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not upload photo: $e'),
+            backgroundColor: AppColors.dangerRed,
+          ),
+        );
+      }
     }
   }
 
@@ -635,22 +665,58 @@ class _CreateEditRantScreenState extends State<CreateEditRantScreen> {
                             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                           ),
                           TextButton.icon(
-                            icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
-                            label: Text(_imagePath != null ? 'Change Photo' : 'Add Photo'),
-                            onPressed: _pickImage,
+                            icon: _isUploadingImage
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                            label: Text(
+                              _isUploadingImage
+                                  ? 'Uploading...'
+                                  : (_imagePath != null ? 'Change Photo' : 'Add Photo'),
+                            ),
+                            onPressed: _isUploadingImage ? null : _pickImage,
                           ),
                         ],
                       ),
-                      if (_imagePath != null && File(_imagePath!).existsSync()) ...[
+                      if (_imagePath != null && _imagePath!.isNotEmpty) ...[
                         Stack(
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(14),
-                              child: Image.file(
-                                File(_imagePath!),
+                              child: Image.network(
+                                _imagePath!,
                                 height: 160,
                                 width: double.infinity,
                                 fit: BoxFit.cover,
+                                loadingBuilder: (context, child, loadingProgress) {
+                                  if (loadingProgress == null) return child;
+                                  return Container(
+                                    height: 160,
+                                    width: double.infinity,
+                                    color: Colors.grey.withValues(alpha: 0.15),
+                                    alignment: Alignment.center,
+                                    child: const CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.pickleballGreen,
+                                    ),
+                                  );
+                                },
+                                errorBuilder: (context, error, stackTrace) {
+                                  return Container(
+                                    height: 160,
+                                    width: double.infinity,
+                                    color: Colors.grey.withValues(alpha: 0.15),
+                                    alignment: Alignment.center,
+                                    child: const Icon(
+                                      Icons.broken_image_outlined,
+                                      color: Colors.grey,
+                                      size: 36,
+                                    ),
+                                  );
+                                },
                               ),
                             ),
                             Positioned(
@@ -661,7 +727,16 @@ class _CreateEditRantScreenState extends State<CreateEditRantScreen> {
                                 backgroundColor: Colors.black54,
                                 child: IconButton(
                                   icon: const Icon(Icons.close, size: 16, color: Colors.white),
-                                  onPressed: () => setState(() => _imagePath = null),
+                                  onPressed: () async {
+                                    final oldUrl = _imagePath;
+                                    setState(() => _imagePath = null);
+                                    if (oldUrl != null && oldUrl.startsWith('http')) {
+                                      await _storageService.deleteByPublicUrl(
+                                        bucket: StorageService.rantImagesBucket,
+                                        publicUrl: oldUrl,
+                                      );
+                                    }
+                                  },
                                   padding: EdgeInsets.zero,
                                 ),
                               ),

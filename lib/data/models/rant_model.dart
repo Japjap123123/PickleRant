@@ -124,38 +124,94 @@ class RantModel {
     };
   }
 
-  factory RantModel.fromMap(Map<String, dynamic> map, {
-    Map<ReactionType, int> reactions = const {},
+  factory RantModel.fromMap(
+    Map<String, dynamic> map, {
+    Map<ReactionType, int>? reactions,
     ReactionType? userReaction,
-    int comments = 0,
-    bool bookmarked = false,
+    int? comments,
+    bool? bookmarked,
     String? authorName,
     String? authorAvatar,
     UserRole? role,
   }) {
+    // Extract reactions from `rants_public` columns if not explicitly provided
+    Map<ReactionType, int> resolvedReactions = reactions ?? const {};
+    if (reactions == null &&
+        (map.containsKey('pickle_power_count') ||
+            map.containsKey('same_count') ||
+            map.containsKey('haha_count') ||
+            map.containsKey('paddle_down_count'))) {
+      resolvedReactions = {
+        if (((map['pickle_power_count'] as num?)?.toInt() ?? 0) > 0)
+          ReactionType.picklePower: (map['pickle_power_count'] as num).toInt(),
+        if (((map['same_count'] as num?)?.toInt() ?? 0) > 0)
+          ReactionType.same: (map['same_count'] as num).toInt(),
+        if (((map['haha_count'] as num?)?.toInt() ?? 0) > 0)
+          ReactionType.haha: (map['haha_count'] as num).toInt(),
+        if (((map['paddle_down_count'] as num?)?.toInt() ?? 0) > 0)
+          ReactionType.paddleDown: (map['paddle_down_count'] as num).toInt(),
+      };
+    }
+
+    // Extract author profile if joined via PostgREST `profiles(...)`
+    final joinedProfile = map['profiles'] is Map
+        ? Map<String, dynamic>.from(map['profiles'] as Map)
+        : null;
+
+    final rawIsAnon = map['is_anonymous'];
+    final isAnon = rawIsAnon == true || (rawIsAnon is num && rawIsAnon == 1);
+
+    final rawFlagged = map['flagged_off_topic'];
+    final isFlagged = rawFlagged == true || (rawFlagged is num && rawFlagged == 1);
+
+    final rawBookmarked = map['is_bookmarked'];
+    final isBm = bookmarked ??
+        (rawBookmarked == true || (rawBookmarked is num && rawBookmarked.toInt() > 0));
+
+    final resolvedComments = comments ?? (map['comment_count'] as num?)?.toInt() ?? 0;
+
+    final resolvedUserReaction = userReaction ??
+        (map['user_reaction'] != null
+            ? ReactionType.fromMap(map['user_reaction'] as String)
+            : null);
+
+    final resolvedAuthorUsername = authorName ??
+        (map['author_username'] as String?) ??
+        (joinedProfile?['username'] as String?);
+
+    final resolvedAuthorAvatar = authorAvatar ??
+        (map['author_avatar_url'] as String?) ??
+        (map['author_avatar'] as String?) ??
+        (joinedProfile?['avatar_url'] as String?);
+
+    final rawRole = map['author_role'] ?? joinedProfile?['role'];
+    final resolvedAuthorRole =
+        role ?? (rawRole != null ? UserRole.fromMap(rawRole as String) : null);
+
     return RantModel(
       id: map['id'] as String,
-      authorId: map['author_id'] as String,
+      // `author_id` is NULL in `rants_public` when `is_anonymous` is true for normal users
+      authorId: (map['author_id'] as String?) ?? '',
       title: map['title'] as String,
       body: map['body'] as String,
       moodTag: MoodTag.fromMap(map['mood_tag'] as String?),
       category: RantCategory.fromMap(map['category'] as String?),
       intensity: (map['intensity'] as num?)?.toInt() ?? 3,
       courtName: map['court_name'] as String?,
-      imagePath: map['image_path'] as String?,
-      isAnonymous: (map['is_anonymous'] as num?) == 1,
+      imagePath: (map['image_url'] ?? map['image_path']) as String?,
+      isAnonymous: isAnon,
       status: RantStatus.fromMap(map['status'] as String?),
-      flaggedOffTopic: (map['flagged_off_topic'] as num?) == 1,
+      flaggedOffTopic: isFlagged,
       removalReason: map['removal_reason'] as String?,
       createdAt: DateTime.parse(map['created_at'] as String),
-      updatedAt: DateTime.parse(map['updated_at'] as String),
-      authorUsername: authorName ?? map['author_username'] as String?,
-      authorAvatarPath: authorAvatar ?? map['author_avatar'] as String?,
-      authorRole: role ?? (map['author_role'] != null ? UserRole.fromMap(map['author_role'] as String) : null),
-      reactionCounts: reactions,
-      userReaction: userReaction,
-      commentCount: comments,
-      isBookmarked: bookmarked,
+      updatedAt: DateTime.parse((map['updated_at'] ?? map['created_at']) as String),
+      authorUsername: resolvedAuthorUsername,
+      authorAvatarPath: resolvedAuthorAvatar,
+      authorRole: resolvedAuthorRole,
+      reactionCounts: resolvedReactions,
+      userReaction: resolvedUserReaction,
+      commentCount: resolvedComments,
+      isBookmarked: isBm,
     );
   }
 }

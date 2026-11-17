@@ -1,7 +1,7 @@
 class ModerationLogModel {
   final String id;
   final String moderatorId;
-  final String action; // approve, remove, warn, strike, suspend, unsuspend, ban, role_change
+  final String action; // approve, remove, warn, strike, suspend, unsuspend, ban, role_change, change_role, remove_comment, dismiss_reports
   final String targetUserId;
   final String? targetType; // rant, comment, user
   final String? targetId;
@@ -64,10 +64,18 @@ class ModerationLogModel {
     };
   }
 
-  factory ModerationLogModel.fromMap(Map<String, dynamic> map, {
+  factory ModerationLogModel.fromMap(
+    Map<String, dynamic> map, {
     String? modName,
     String? targetName,
   }) {
+    final modProfile = map['moderator'] is Map
+        ? Map<String, dynamic>.from(map['moderator'] as Map)
+        : null;
+    final targetProfile = map['target'] is Map
+        ? Map<String, dynamic>.from(map['target'] as Map)
+        : null;
+
     return ModerationLogModel(
       id: map['id'] as String,
       moderatorId: map['moderator_id'] as String,
@@ -77,8 +85,12 @@ class ModerationLogModel {
       targetId: map['target_id'] as String?,
       reason: map['reason'] as String?,
       createdAt: DateTime.parse(map['created_at'] as String),
-      moderatorUsername: modName ?? map['moderator_username'] as String?,
-      targetUsername: targetName ?? map['target_username'] as String?,
+      moderatorUsername: modName ??
+          (map['moderator_username'] as String?) ??
+          (modProfile?['username'] as String?),
+      targetUsername: targetName ??
+          (map['target_username'] as String?) ??
+          (targetProfile?['username'] as String?),
     );
   }
 }

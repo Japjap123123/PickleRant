@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -277,15 +276,41 @@ class RantCard extends StatelessWidget {
               ),
 
               // Attached Image (if present)
-              if (rant.imagePath != null && rant.imagePath!.isNotEmpty && File(rant.imagePath!).existsSync()) ...[
+              if (rant.imagePath != null && rant.imagePath!.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
-                  child: Image.file(
-                    File(rant.imagePath!),
+                  child: Image.network(
+                    rant.imagePath!,
                     height: 180,
                     width: double.infinity,
                     fit: BoxFit.cover,
+                    loadingBuilder: (context, child, loadingProgress) {
+                      if (loadingProgress == null) return child;
+                      return Container(
+                        height: 180,
+                        width: double.infinity,
+                        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                        alignment: Alignment.center,
+                        child: const CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.pickleballGreen,
+                        ),
+                      );
+                    },
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        height: 120,
+                        width: double.infinity,
+                        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.grey,
+                          size: 36,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ],

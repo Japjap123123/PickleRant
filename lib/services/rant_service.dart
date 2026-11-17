@@ -1,3 +1,4 @@
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 import 'package:uuid/uuid.dart';
 import '../core/constants/app_constants.dart';
 import '../data/models/models.dart';
@@ -8,7 +9,7 @@ import 'notification_service.dart';
 class SuspendedUserException implements Exception {
   final String message;
   const SuspendedUserException([
-    this.message = 'Your account is suspended. You may read rants, but cannot post, comment, or react.',
+    this.message = 'Your account is currently suspended from posting, reacting, or commenting.',
   ]);
 
   @override
@@ -45,15 +46,26 @@ class RantService {
     BookmarkRepository? bookmarkRepository,
     KeywordFilterService? keywordFilterService,
     NotificationService? notificationService,
-  })  : _rantRepository = rantRepository ?? SqliteRantRepository(),
-        _userRepository = userRepository ?? SqliteUserRepository(),
-        _reactionRepository = reactionRepository ?? SqliteReactionRepository(),
-        _commentRepository = commentRepository ?? SqliteCommentRepository(),
-        _bookmarkRepository = bookmarkRepository ?? SqliteBookmarkRepository(),
+  })  : _rantRepository = rantRepository ?? SupabaseRantRepository(),
+        _userRepository = userRepository ?? SupabaseUserRepository(),
+        _reactionRepository = reactionRepository ?? SupabaseReactionRepository(),
+        _commentRepository = commentRepository ?? SupabaseCommentRepository(),
+        _bookmarkRepository = bookmarkRepository ?? SupabaseBookmarkRepository(),
         _keywordFilterService = keywordFilterService ?? const KeywordFilterService(),
         _notificationService = notificationService ?? NotificationService();
 
-  /// Creates a rant enforcing keyword check and new-user trust rules.
+  sb.SupabaseClient? get _supabaseClient {
+    try {
+      return sb.Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get _useSupabaseRpc =>
+      _rantRepository is SupabaseRantRepository && _supabaseClient != null;
+
+  /// Creates a rant enforcing keyword check and new-user trust rules on the server via `create_rant` RPC.
   Future<RantSubmissionResult> createRant({
     required UserModel author,
     required String title,
@@ -66,7 +78,7 @@ class RantService {
     bool isAnonymous = false,
   }) async {
     // 1. Suspension check
-    if (author.isSuspended) {
+    if (author.isSuspended || author.isBanned) {
       throw const SuspendedUserException();
     }
 
@@ -83,7 +95,58 @@ class RantService {
       throw ArgumentError('Body cannot exceed ${AppConstants.maxBodyLength} characters.');
     }
 
-    // 3. Keyword check
+    if (_useSupabaseRpc) {
+      final res = await _supabaseClient!.rpc('create_rant', params: {
+        'p_title': cleanTitle,
+        'p_body': cleanBody,
+        'p_mood_tag': moodTag.toMap(),
+        'p_category': category.toMap(),
+        'p_intensity': intensity.clamp(1, 5),
+        'p_court_name': courtName?.trim().isNotEmpty == true ? courtName!.trim() : null,
+        'p_image_url': imagePath,
+        'p_is_anonymous': isAnonymous,
+      });
+
+      final data = Map<String, dynamic>.from(res as Map);
+      final rantId = data['id'] as String;
+      final statusStr = data['status'] as String? ?? 'pending';
+      final status = RantStatus.fromMap(statusStr);
+      final isLive = data['is_live'] == true || status == RantStatus.approved;
+      final flagged = data['flagged_off_topic'] == true;
+      final reason = data['reason'] as String? ??
+          (isLive
+              ? 'Your rant is live on the court feed!'
+              : 'Your rant was submitted for moderator review.');
+
+      final now = DateTime.now();
+      final rant = RantModel(
+        id: rantId,
+        authorId: author.id,
+        title: cleanTitle,
+        body: cleanBody,
+        moodTag: moodTag,
+        category: category,
+        intensity: intensity.clamp(1, 5),
+        courtName: courtName?.trim().isNotEmpty == true ? courtName!.trim() : null,
+        imagePath: imagePath,
+        isAnonymous: isAnonymous,
+        status: status,
+        flaggedOffTopic: flagged,
+        createdAt: now,
+        updatedAt: now,
+        authorUsername: isAnonymous ? 'Anonymous Dinker' : author.username,
+        authorAvatarPath: isAnonymous ? null : author.avatarPath,
+        authorRole: isAnonymous ? null : author.role,
+      );
+
+      return RantSubmissionResult(
+        rant: rant,
+        isLive: isLive,
+        reason: reason,
+      );
+    }
+
+    // Fallback for in-memory unit/integration tests
     final analysis = _keywordFilterService.analyze(cleanTitle, cleanBody);
 
     bool flaggedOffTopic = false;
@@ -91,30 +154,27 @@ class RantService {
     String submissionMessage;
 
     if (!analysis.isLikelyPickleball) {
-      // Rule: No pickleball keywords found -> flagged off-topic & forced pending
       flaggedOffTopic = true;
       status = RantStatus.pending;
-      submissionMessage = 'No pickleball keywords detected. Your rant was sent to the moderation queue for off-topic review.';
+      submissionMessage =
+          'No pickleball keywords detected. Your rant was sent to the moderation queue for off-topic review.';
     } else if (analysis.hasBannedWords) {
-      // Rule: Prohibited words found -> flagged & forced pending
       flaggedOffTopic = true;
       status = RantStatus.pending;
-      submissionMessage = 'Content flagged for sensitive language. Pending moderator review.';
-    } else if (!author.meetsTrustThreshold) {
-      // Rule: New-user trust rule: pending until 3 approved rants
+      submissionMessage =
+          'Your rant contains words that require moderator review before appearing on the court feed.';
+    } else if (!author.meetsTrustThreshold && !author.isModerator) {
       status = RantStatus.pending;
-      submissionMessage = 'New player trust rule: Your first 3 rants are reviewed by court moderators (${author.approvedRantCount}/3 approved so far).';
+      submissionMessage =
+          'New player rule: Your first ${AppConstants.minApprovedRantsForInstantPost} rants require moderator approval (${author.approvedRantCount}/${AppConstants.minApprovedRantsForInstantPost} approved so far).';
     } else {
-      // Rule: Trusted user + on-topic pickleball -> instantly approved and live!
       status = RantStatus.approved;
-      submissionMessage = 'Your rant is LIVE on the courts! Serve it up.';
+      submissionMessage = 'Your rant is live on the court feed!';
     }
 
-    final rantId = _uuid.v4();
     final now = DateTime.now();
-
     final rant = RantModel(
-      id: rantId,
+      id: _uuid.v4(),
       authorId: author.id,
       title: cleanTitle,
       body: cleanBody,
@@ -129,20 +189,19 @@ class RantService {
       createdAt: now,
       updatedAt: now,
       authorUsername: isAnonymous ? 'Anonymous Dinker' : author.username,
+      authorAvatarPath: isAnonymous ? null : author.avatarPath,
       authorRole: isAnonymous ? null : author.role,
     );
 
     await _rantRepository.createRant(rant);
 
-    // If instantly approved, increment author's approved count
     if (status == RantStatus.approved) {
       await _userRepository.incrementApprovedRants(author.id);
     } else {
-      // Notify author that rant is pending review
-      await _notificationService.notifyStrike(
-        userId: author.id,
-        strikeCount: 0,
-        reason: 'Rant "$cleanTitle" submitted and pending review.',
+      await _notificationService.notifyRantApproved(
+        authorId: author.id,
+        rantId: rant.id,
+        rantTitle: '${rant.title} (Pending Review)',
       );
     }
 
@@ -153,7 +212,7 @@ class RantService {
     );
   }
 
-  /// Edits an existing rant.
+  /// Updates an existing rant via `edit_rant` RPC.
   Future<void> editRant({
     required String rantId,
     required UserModel currentUser,
@@ -166,8 +225,23 @@ class RantService {
     String? imagePath,
     bool isAnonymous = false,
   }) async {
-    if (currentUser.isSuspended) {
+    if (currentUser.isSuspended || currentUser.isBanned) {
       throw const SuspendedUserException();
+    }
+
+    if (_useSupabaseRpc) {
+      await _supabaseClient!.rpc('edit_rant', params: {
+        'p_rant_id': rantId,
+        'p_title': title.trim(),
+        'p_body': body.trim(),
+        'p_mood_tag': moodTag.toMap(),
+        'p_category': category.toMap(),
+        'p_intensity': intensity.clamp(1, 5),
+        'p_court_name': courtName?.trim().isNotEmpty == true ? courtName!.trim() : null,
+        'p_image_url': imagePath,
+        'p_is_anonymous': isAnonymous,
+      });
+      return;
     }
 
     final existing = await _rantRepository.getRantById(rantId, showRealAuthor: true);
@@ -175,7 +249,6 @@ class RantService {
       throw ArgumentError('Rant not found.');
     }
 
-    // Permission check: only author or mod/admin can edit
     if (existing.authorId != currentUser.id && !currentUser.isModerator) {
       throw StateError('You do not have permission to edit this rant.');
     }
@@ -197,6 +270,11 @@ class RantService {
 
   /// Deletes a rant.
   Future<void> deleteRant(String rantId, UserModel currentUser) async {
+    if (_useSupabaseRpc) {
+      await _rantRepository.deleteRant(rantId);
+      return;
+    }
+
     final existing = await _rantRepository.getRantById(rantId, showRealAuthor: true);
     if (existing == null) return;
 
@@ -278,14 +356,14 @@ class RantService {
     required UserModel currentUser,
     required ReactionType type,
   }) async {
-    if (currentUser.isSuspended) {
+    if (currentUser.isSuspended || currentUser.isBanned) {
       throw const SuspendedUserException();
     }
 
     final newReaction = await _reactionRepository.toggleReaction(rantId, currentUser.id, type);
 
-    // If reaction was added (not removed) and user is not author, notify author
-    if (newReaction != null) {
+    // On Supabase, `trg_notify_on_reaction` automatically creates the notification.
+    if (!_useSupabaseRpc && newReaction != null) {
       final rant = await _rantRepository.getRantById(rantId, showRealAuthor: true);
       if (rant != null && rant.authorId != currentUser.id) {
         await _notificationService.notifyReaction(
@@ -308,7 +386,7 @@ class RantService {
     required String body,
     String? parentCommentId,
   }) async {
-    if (currentUser.isSuspended) {
+    if (currentUser.isSuspended || currentUser.isBanned) {
       throw const SuspendedUserException();
     }
 
@@ -326,33 +404,36 @@ class RantService {
       status: CommentStatus.visible,
       createdAt: DateTime.now(),
       authorUsername: currentUser.username,
+      authorAvatarPath: currentUser.avatarPath,
       authorRole: currentUser.role,
     );
 
     await _commentRepository.createComment(comment);
 
-    // Trigger notification
-    final rant = await _rantRepository.getRantById(rantId, showRealAuthor: true);
-    if (rant != null) {
-      if (parentCommentId != null) {
-        final parentComment = await _commentRepository.getCommentById(parentCommentId);
-        if (parentComment != null && parentComment.authorId != currentUser.id) {
-          await _notificationService.notifyReply(
-            parentAuthorId: parentComment.authorId,
-            replierUsername: currentUser.username,
-            rantId: rantId,
-            replySnippet: cleanBody.length > 50 ? '${cleanBody.substring(0, 50)}...' : cleanBody,
-          );
-        }
-      } else {
-        if (rant.authorId != currentUser.id) {
-          await _notificationService.notifyComment(
-            rantAuthorId: rant.authorId,
-            commenterUsername: currentUser.username,
-            rantId: rant.id,
-            rantTitle: rant.title,
-            commentSnippet: cleanBody.length > 50 ? '${cleanBody.substring(0, 50)}...' : cleanBody,
-          );
+    // On Supabase, `trg_notify_on_comment` automatically creates the notification.
+    if (!_useSupabaseRpc) {
+      final rant = await _rantRepository.getRantById(rantId, showRealAuthor: true);
+      if (rant != null) {
+        if (parentCommentId != null) {
+          final parentComment = await _commentRepository.getCommentById(parentCommentId);
+          if (parentComment != null && parentComment.authorId != currentUser.id) {
+            await _notificationService.notifyReply(
+              parentAuthorId: parentComment.authorId,
+              replierUsername: currentUser.username,
+              rantId: rantId,
+              replySnippet: cleanBody.length > 50 ? '${cleanBody.substring(0, 50)}...' : cleanBody,
+            );
+          }
+        } else {
+          if (rant.authorId != currentUser.id) {
+            await _notificationService.notifyComment(
+              rantAuthorId: rant.authorId,
+              commenterUsername: currentUser.username,
+              rantId: rant.id,
+              rantTitle: rant.title,
+              commentSnippet: cleanBody.length > 50 ? '${cleanBody.substring(0, 50)}...' : cleanBody,
+            );
+          }
         }
       }
     }

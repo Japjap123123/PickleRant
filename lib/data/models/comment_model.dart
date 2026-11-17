@@ -71,12 +71,28 @@ class CommentModel {
     };
   }
 
-  factory CommentModel.fromMap(Map<String, dynamic> map, {
+  factory CommentModel.fromMap(
+    Map<String, dynamic> map, {
     String? authorName,
     String? authorAvatar,
     UserRole? role,
     List<CommentModel> replies = const [],
   }) {
+    final profile = map['profiles'] is Map
+        ? Map<String, dynamic>.from(map['profiles'] as Map)
+        : null;
+
+    final resolvedName = authorName ??
+        (map['author_username'] as String?) ??
+        (profile?['username'] as String?);
+    final resolvedAvatar = authorAvatar ??
+        (map['author_avatar_url'] as String?) ??
+        (map['author_avatar'] as String?) ??
+        (profile?['avatar_url'] as String?);
+    final rawRole = map['author_role'] ?? profile?['role'];
+    final resolvedRole =
+        role ?? (rawRole != null ? UserRole.fromMap(rawRole as String) : null);
+
     return CommentModel(
       id: map['id'] as String,
       rantId: map['rant_id'] as String,
@@ -85,9 +101,9 @@ class CommentModel {
       body: map['body'] as String,
       status: CommentStatus.fromMap(map['status'] as String?),
       createdAt: DateTime.parse(map['created_at'] as String),
-      authorUsername: authorName ?? map['author_username'] as String?,
-      authorAvatarPath: authorAvatar ?? map['author_avatar'] as String?,
-      authorRole: role ?? (map['author_role'] != null ? UserRole.fromMap(map['author_role'] as String) : null),
+      authorUsername: resolvedName,
+      authorAvatarPath: resolvedAvatar,
+      authorRole: resolvedRole,
       replies: replies,
     );
   }

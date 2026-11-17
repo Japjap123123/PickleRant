@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/router/route_names.dart';
 import '../../data/models/models.dart';
 import '../../data/repositories/rant_repository.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/notification_provider.dart';
 import '../../services/rant_service.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_shimmer.dart';
@@ -28,8 +30,13 @@ class _FeedScreenState extends State<FeedScreen> {
   RantModel? _heroRant;
   bool _isLoading = true;
   bool _isLoadingMore = false;
+  bool _hasError = false;
   bool _hasMore = true;
   int _offset = 0;
+  int _newRantsCount = 0;
+
+  RealtimeChannel? _feedChannel;
+  String? _subscribedUserId;
 
   MoodTag? _selectedMood;
   RantCategory? _selectedCategory;
@@ -44,8 +51,72 @@ class _FeedScreenState extends State<FeedScreen> {
 
   @override
   void dispose() {
+    _unsubscribeFeedRealtime();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _ensureFeedRealtimeSubscription(String? userId) {
+    if (userId == null || userId.isEmpty) {
+      _unsubscribeFeedRealtime();
+      return;
+    }
+
+    if (_subscribedUserId == userId && _feedChannel != null) {
+      return;
+    }
+
+    _unsubscribeFeedRealtime();
+    _subscribedUserId = userId;
+
+    try {
+      final client = Supabase.instance.client;
+      final channel = client.channel('public_rants_feed_$userId');
+      channel
+          .onPostgresChanges(
+            event: PostgresChangeEvent.insert,
+            schema: 'public',
+            table: 'rants',
+            callback: (payload) {
+              final rec = payload.newRecord;
+              if (rec['status'] == 'approved') {
+                final id = rec['id'] as String?;
+                if (id != null && !_rants.any((r) => r.id == id) && mounted) {
+                  setState(() => _newRantsCount += 1);
+                }
+              }
+            },
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.update,
+            schema: 'public',
+            table: 'rants',
+            callback: (payload) {
+              final oldStatus = payload.oldRecord['status'];
+              final newStatus = payload.newRecord['status'];
+              final id = payload.newRecord['id'] as String?;
+              if (oldStatus != 'approved' && newStatus == 'approved') {
+                if (id != null && !_rants.any((r) => r.id == id) && mounted) {
+                  setState(() => _newRantsCount += 1);
+                }
+              }
+            },
+          )
+          .subscribe();
+
+      _feedChannel = channel;
+    } catch (_) {}
+  }
+
+  void _unsubscribeFeedRealtime() {
+    final channel = _feedChannel;
+    _feedChannel = null;
+    _subscribedUserId = null;
+    if (channel != null) {
+      try {
+        Supabase.instance.client.removeChannel(channel);
+      } catch (_) {}
+    }
   }
 
   void _onScroll() {
@@ -60,7 +131,9 @@ class _FeedScreenState extends State<FeedScreen> {
   Future<void> _loadInitialData() async {
     setState(() {
       _isLoading = true;
+      _hasError = false;
       _offset = 0;
+      _newRantsCount = 0;
     });
 
     final auth = context.read<AuthProvider>();
@@ -89,11 +162,21 @@ class _FeedScreenState extends State<FeedScreen> {
           _offset = rants.length;
           _hasMore = rants.length >= AppConstants.feedPageSize;
           _isLoading = false;
+          _hasError = false;
         });
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No connection. Try again.'),
+            backgroundColor: AppColors.dangerRed,
+          ),
+        );
       }
     }
   }
@@ -228,10 +311,19 @@ class _FeedScreenState extends State<FeedScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final unread = context.watch<NotificationProvider>().unreadCount;
     final currentUser = auth.currentUser;
+    _ensureFeedRealtimeSubscription(currentUser?.id);
 
     return Scaffold(
       appBar: AppBar(
+        centerTitle: true,
+        leading: IconButton(
+          icon: const Icon(Icons.menu_book_outlined, size: 24),
+          tooltip: 'Pickleball Glossary',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: () => context.pushNamed(RouteNames.glossary),
+        ),
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -245,15 +337,24 @@ class _FeedScreenState extends State<FeedScreen> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.search_rounded),
-            onPressed: () => context.pushNamed(RouteNames.search),
+            tooltip: 'Notifications',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: unread > 0
+                ? Badge(
+                    label: Text('$unread'),
+                    child: const Icon(Icons.notifications_outlined, size: 24),
+                  )
+                : const Icon(Icons.notifications_outlined, size: 24),
+            onPressed: () => context.pushNamed(RouteNames.notifications),
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _loadInitialData,
-        color: AppColors.pickleballGreen,
-        child: CustomScrollView(
+      body: Stack(
+        children: [
+          RefreshIndicator(
+            onRefresh: _loadInitialData,
+            color: AppColors.pickleballGreen,
+            child: CustomScrollView(
           controller: _scrollController,
           slivers: [
             // Filter Bar (Mood Chips & Sort)
@@ -401,6 +502,17 @@ class _FeedScreenState extends State<FeedScreen> {
                   childCount: 4,
                 ),
               ),
+            ] else if (_hasError && _rants.isEmpty) ...[
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: EmptyState(
+                  icon: Icons.wifi_off_rounded,
+                  title: 'No connection. Try again.',
+                  message: 'Could not reach the pickleball courts. Check your connection and retry.',
+                  actionLabel: 'Retry',
+                  onActionPressed: _loadInitialData,
+                ),
+              ),
             ] else if (_rants.isEmpty) ...[
               // Empty State
               SliverFillRemaining(
@@ -409,7 +521,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   title: AppConstants.emptyFeedText,
                   message: AppConstants.emptyFeedSubtext,
                   actionLabel: 'Serve a Rant',
-                  onActionPressed: () => context.pushNamed(RouteNames.createRant),
+                  onActionPressed: () => context.goNamed(RouteNames.createRant),
                 ),
               ),
             ] else ...[
@@ -463,6 +575,54 @@ class _FeedScreenState extends State<FeedScreen> {
             ],
           ],
         ),
+      ),
+          if (_newRantsCount > 0)
+            Positioned(
+              top: 12,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Material(
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(24),
+                  color: AppColors.pickleballGreen,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: () {
+                      if (_scrollController.hasClients) {
+                        _scrollController.animateTo(
+                          0,
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOut,
+                        );
+                      }
+                      _loadInitialData();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 16),
+                          const SizedBox(width: 6),
+                          Text(
+                            _newRantsCount == 1
+                                ? '1 New Rant • Tap to refresh'
+                                : '$_newRantsCount New Rants • Tap to refresh',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

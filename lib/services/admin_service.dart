@@ -1,3 +1,4 @@
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 import 'package:uuid/uuid.dart';
 import '../data/models/models.dart';
 import '../data/repositories/moderation_log_repository.dart';
@@ -24,9 +25,20 @@ class AdminService {
     UserRepository? userRepository,
     ModerationLogRepository? logRepository,
     NotificationService? notificationService,
-  })  : _userRepository = userRepository ?? SqliteUserRepository(),
-        _logRepository = logRepository ?? SqliteModerationLogRepository(),
+  })  : _userRepository = userRepository ?? SupabaseUserRepository(),
+        _logRepository = logRepository ?? SupabaseModerationLogRepository(),
         _notificationService = notificationService ?? NotificationService();
+
+  sb.SupabaseClient? get _supabaseClient {
+    try {
+      return sb.Supabase.instance.client;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get _useSupabaseRpc =>
+      _userRepository is SupabaseUserRepository && _supabaseClient != null;
 
   void _checkAdmin(UserModel admin) {
     if (!admin.isAdmin) {
@@ -71,7 +83,7 @@ class AdminService {
     return await _logRepository.getLogsForUser(userId);
   }
 
-  /// Changes a user's role (e.g. promote to moderator, demote to user). Admin cannot demote themselves.
+  /// Changes a user's role via `admin_set_role` RPC. Admin cannot demote themselves.
   Future<void> changeRole({
     required UserModel admin,
     required String targetUserId,
@@ -81,6 +93,15 @@ class AdminService {
     _checkAdmin(admin);
     if (admin.id == targetUserId && newRole != UserRole.admin) {
       throw ArgumentError('Admins cannot demote their own account.');
+    }
+
+    if (_useSupabaseRpc) {
+      await _supabaseClient!.rpc('admin_set_role', params: {
+        'p_user_id': targetUserId,
+        'p_new_role': newRole.toMap(),
+        'p_reason': reason,
+      });
+      return;
     }
 
     final targetUser = await _userRepository.getUserById(targetUserId);
@@ -107,7 +128,7 @@ class AdminService {
     );
   }
 
-  /// Suspends a user with custom duration. Admin cannot suspend themselves.
+  /// Suspends a user with custom duration via `admin_suspend` RPC. Admin cannot suspend themselves.
   Future<void> suspendUser({
     required UserModel admin,
     required String targetUserId,
@@ -117,6 +138,15 @@ class AdminService {
     _checkAdmin(admin);
     if (admin.id == targetUserId) {
       throw ArgumentError('Admins cannot suspend their own account.');
+    }
+
+    if (_useSupabaseRpc) {
+      await _supabaseClient!.rpc('admin_suspend', params: {
+        'p_user_id': targetUserId,
+        'p_days': duration.inDays.clamp(1, 365),
+        'p_reason': reason,
+      });
+      return;
     }
 
     final targetUser = await _userRepository.getUserById(targetUserId);
@@ -148,13 +178,21 @@ class AdminService {
     );
   }
 
-  /// Unsuspends a user and restores their court posting privileges.
+  /// Unsuspends a user via `admin_unsuspend` RPC.
   Future<void> unsuspendUser({
     required UserModel admin,
     required String targetUserId,
     String? reason,
   }) async {
     _checkAdmin(admin);
+
+    if (_useSupabaseRpc) {
+      await _supabaseClient!.rpc('admin_unsuspend', params: {
+        'p_user_id': targetUserId,
+        'p_reason': reason,
+      });
+      return;
+    }
 
     final targetUser = await _userRepository.getUserById(targetUserId);
     if (targetUser == null) throw ArgumentError('User not found.');
@@ -183,7 +221,7 @@ class AdminService {
     );
   }
 
-  /// Permanently bans a user from the platform. Admin cannot ban themselves.
+  /// Permanently bans a user via `admin_ban` RPC. Admin cannot ban themselves.
   Future<void> banUser({
     required UserModel admin,
     required String targetUserId,
@@ -192,6 +230,14 @@ class AdminService {
     _checkAdmin(admin);
     if (admin.id == targetUserId) {
       throw ArgumentError('Admins cannot ban their own account.');
+    }
+
+    if (_useSupabaseRpc) {
+      await _supabaseClient!.rpc('admin_ban', params: {
+        'p_user_id': targetUserId,
+        'p_reason': reason,
+      });
+      return;
     }
 
     final targetUser = await _userRepository.getUserById(targetUserId);

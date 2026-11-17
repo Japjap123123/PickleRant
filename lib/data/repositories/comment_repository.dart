@@ -1,43 +1,41 @@
-import 'package:sqflite/sqflite.dart';
-import '../database/database_helper.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
 
 abstract class CommentRepository {
   Future<List<CommentModel>> getCommentsByRantId(String rantId, {bool includeRemoved = false});
   Future<CommentModel?> getCommentById(String id);
-  Future<void> createComment(CommentModel comment, {Transaction? txn});
-  Future<void> updateCommentStatus(String commentId, CommentStatus status, {Transaction? txn});
-  Future<void> deleteComment(String commentId, {Transaction? txn});
+  Future<void> createComment(CommentModel comment);
+  Future<void> updateCommentStatus(String commentId, CommentStatus status);
+  Future<void> deleteComment(String commentId);
   Future<int> getCommentCountForRant(String rantId);
   Future<List<CommentModel>> getUserComments(String userId, {int limit = 20});
 }
 
-class SqliteCommentRepository implements CommentRepository {
-  final DatabaseHelper _dbHelper;
+class SupabaseCommentRepository implements CommentRepository {
+  final SupabaseClient? _client;
 
-  SqliteCommentRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+  SupabaseCommentRepository({SupabaseClient? client}) : _client = _resolveClient(client);
+
+  static SupabaseClient? _resolveClient(SupabaseClient? client) => client;
+
+  SupabaseClient get _supabase => _client ?? Supabase.instance.client;
 
   @override
   Future<List<CommentModel>> getCommentsByRantId(String rantId, {bool includeRemoved = false}) async {
-    final db = await _dbHelper.database;
-    final where = includeRemoved ? 'c.rant_id = ?' : "c.rant_id = ? AND c.status = 'visible'";
+    var filter = _supabase
+        .from('comments')
+        .select('*, profiles!comments_author_id_fkey(username, avatar_url, role)')
+        .eq('rant_id', rantId);
 
-    final rows = await db.rawQuery('''
-      SELECT 
-        c.*,
-        u.username as author_username,
-        u.avatar_path as author_avatar,
-        u.role as author_role
-      FROM comments c
-      JOIN users u ON u.id = c.author_id
-      WHERE $where
-      ORDER BY c.created_at ASC
-    ''', [rantId]);
+    if (!includeRemoved) {
+      filter = filter.eq('status', 'visible');
+    }
 
-    final allComments = rows.map((r) => CommentModel.fromMap(r)).toList();
+    final rows = await filter.order('created_at', ascending: true);
+    final allComments = (rows as List<dynamic>)
+        .map((r) => CommentModel.fromMap(Map<String, dynamic>.from(r as Map)))
+        .toList();
 
-    // Organize into threaded hierarchy: top-level comments and nested replies
     final topLevel = <CommentModel>[];
     final repliesMap = <String, List<CommentModel>>{};
 
@@ -56,70 +54,66 @@ class SqliteCommentRepository implements CommentRepository {
 
   @override
   Future<CommentModel?> getCommentById(String id) async {
-    final db = await _dbHelper.database;
-    final rows = await db.rawQuery('''
-      SELECT 
-        c.*,
-        u.username as author_username,
-        u.avatar_path as author_avatar,
-        u.role as author_role
-      FROM comments c
-      JOIN users u ON u.id = c.author_id
-      WHERE c.id = ?
-      LIMIT 1
-    ''', [id]);
-    if (rows.isEmpty) return null;
-    return CommentModel.fromMap(rows.first);
+    final row = await _supabase
+        .from('comments')
+        .select('*, profiles!comments_author_id_fkey(username, avatar_url, role)')
+        .eq('id', id)
+        .maybeSingle();
+
+    if (row == null) return null;
+    return CommentModel.fromMap(Map<String, dynamic>.from(row));
   }
 
   @override
-  Future<void> createComment(CommentModel comment, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.insert('comments', comment.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  Future<void> createComment(CommentModel comment) async {
+    await _supabase.from('comments').insert({
+      'id': comment.id,
+      'rant_id': comment.rantId,
+      'author_id': comment.authorId,
+      'parent_comment_id': comment.parentCommentId,
+      'body': comment.body,
+      'status': 'visible',
+    });
   }
 
   @override
-  Future<void> updateCommentStatus(String commentId, CommentStatus status, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.update(
-      'comments',
-      {'status': status.toMap()},
-      where: 'id = ?',
-      whereArgs: [commentId],
-    );
+  Future<void> updateCommentStatus(String commentId, CommentStatus status) async {
+    if (status == CommentStatus.removed) {
+      await _supabase.rpc('remove_comment', params: {
+        'p_comment_id': commentId,
+        'p_reason': 'Removed by moderator',
+        'p_with_strike': false,
+      });
+    }
   }
 
   @override
-  Future<void> deleteComment(String commentId, {Transaction? txn}) async {
-    final executor = txn ?? await _dbHelper.database;
-    await executor.delete('comments', where: 'id = ?', whereArgs: [commentId]);
+  Future<void> deleteComment(String commentId) async {
+    await _supabase.from('comments').delete().eq('id', commentId);
   }
 
   @override
   Future<int> getCommentCountForRant(String rantId) async {
-    final db = await _dbHelper.database;
-    final res = await db.rawQuery(
-      "SELECT COUNT(*) as count FROM comments WHERE rant_id = ? AND status = 'visible'",
-      [rantId],
-    );
-    return Sqflite.firstIntValue(res) ?? 0;
+    final rows = await _supabase
+        .from('comments')
+        .select('id')
+        .eq('rant_id', rantId)
+        .eq('status', 'visible');
+    return (rows as List).length;
   }
 
   @override
   Future<List<CommentModel>> getUserComments(String userId, {int limit = 20}) async {
-    final db = await _dbHelper.database;
-    final rows = await db.rawQuery('''
-      SELECT 
-        c.*,
-        u.username as author_username,
-        u.avatar_path as author_avatar,
-        u.role as author_role
-      FROM comments c
-      JOIN users u ON u.id = c.author_id
-      WHERE c.author_id = ? AND c.status = 'visible'
-      ORDER BY c.created_at DESC
-      LIMIT ?
-    ''', [userId, limit]);
-    return rows.map((r) => CommentModel.fromMap(r)).toList();
+    final rows = await _supabase
+        .from('comments')
+        .select('*, profiles!comments_author_id_fkey(username, avatar_url, role)')
+        .eq('author_id', userId)
+        .eq('status', 'visible')
+        .order('created_at', ascending: false)
+        .limit(limit);
+
+    return (rows as List<dynamic>)
+        .map((r) => CommentModel.fromMap(Map<String, dynamic>.from(r as Map)))
+        .toList();
   }
 }

@@ -1,14 +1,12 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../data/models/models.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/storage_service.dart';
 import '../../widgets/app_text_field.dart';
 import '../../widgets/primary_button.dart';
 import '../../widgets/user_avatar.dart';
@@ -22,6 +20,7 @@ class EditProfileScreen extends StatefulWidget {
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
   final _formKey = GlobalKey<FormState>();
+  final StorageService _storageService = StorageService();
   late TextEditingController _bioController;
   late TextEditingController _paddleController;
   late TextEditingController _courtController;
@@ -29,6 +28,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late SkillLevel _selectedSkillLevel;
   String? _selectedAvatarPath;
   bool _isSaving = false;
+  bool _isUploadingAvatar = false;
 
   final List<String> _presetAvatars = [
     '🥒', // Pickle
@@ -61,8 +61,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Future<void> _pickImageFromGallery() async {
+    final user = context.read<AuthProvider>().currentUser;
+    if (user == null) return;
+
     try {
       final picker = ImagePicker();
+      // Keep existing compression step before upload
       final picked = await picker.pickImage(
         source: ImageSource.gallery,
         maxWidth: 600,
@@ -71,19 +75,34 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       );
 
       if (picked != null) {
-        final appDir = await getApplicationDocumentsDirectory();
-        final fileName = 'avatar_${DateTime.now().millisecondsSinceEpoch}${p.extension(picked.path)}';
-        final savedImage = await File(picked.path).copy('${appDir.path}/$fileName');
+        setState(() => _isUploadingAvatar = true);
 
-        setState(() {
-          _selectedAvatarPath = savedImage.path;
-        });
+        final previousUrl = _selectedAvatarPath;
+        final publicUrl = await _storageService.uploadAvatar(
+          userId: user.id,
+          file: picked,
+        );
+
+        if (previousUrl != null && previousUrl.startsWith('http')) {
+          await _storageService.deleteByPublicUrl(
+            bucket: StorageService.avatarsBucket,
+            publicUrl: previousUrl,
+          );
+        }
+
+        if (mounted) {
+          setState(() {
+            _selectedAvatarPath = publicUrl;
+            _isUploadingAvatar = false;
+          });
+        }
       }
     } catch (e) {
       if (mounted) {
+        setState(() => _isUploadingAvatar = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not load image: $e'),
+            content: Text('Could not upload avatar: $e'),
             backgroundColor: AppColors.dangerRed,
           ),
         );
@@ -170,18 +189,27 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     radius: 50,
                   ),
                   InkWell(
-                    onTap: _pickImageFromGallery,
+                    onTap: _isUploadingAvatar ? null : _pickImageFromGallery,
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: const BoxDecoration(
                         color: AppColors.pickleballGreen,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(
-                        Icons.camera_alt_rounded,
-                        size: 20,
-                        color: Colors.white,
-                      ),
+                      child: _isUploadingAvatar
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.camera_alt_rounded,
+                              size: 20,
+                              color: Colors.white,
+                            ),
                     ),
                   ),
                 ],

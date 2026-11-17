@@ -24,6 +24,7 @@ class _ModPendingScreenState extends State<ModPendingScreen> {
   final ModerationService _modService = ModerationService();
   List<RantModel> _pendingRants = [];
   bool _isLoading = true;
+  bool _hasError = false;
 
   @override
   void initState() {
@@ -32,7 +33,10 @@ class _ModPendingScreenState extends State<ModPendingScreen> {
   }
 
   Future<void> _loadQueue() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+    });
     final auth = context.read<AuthProvider>();
     if (auth.currentUser == null) return;
 
@@ -42,10 +46,22 @@ class _ModPendingScreenState extends State<ModPendingScreen> {
         setState(() {
           _pendingRants = queue;
           _isLoading = false;
+          _hasError = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No connection. Try again.'),
+            backgroundColor: AppColors.dangerRed,
+          ),
+        );
+      }
     }
   }
 
@@ -69,7 +85,15 @@ class _ModPendingScreenState extends State<ModPendingScreen> {
                   child: LoadingShimmer.card(height: 130),
                 ),
               )
-            : _pendingRants.isEmpty
+            : _hasError && _pendingRants.isEmpty
+                ? EmptyState(
+                    icon: Icons.wifi_off_rounded,
+                    title: 'No connection. Try again.',
+                    message: 'Could not load the pending moderation queue.',
+                    actionLabel: 'Retry',
+                    onActionPressed: _loadQueue,
+                  )
+                : _pendingRants.isEmpty
                 ? EmptyState(
                     icon: Icons.check_circle_outline_rounded,
                     iconColor: AppColors.pickleballGreen,

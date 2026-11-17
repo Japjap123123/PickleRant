@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -35,9 +34,9 @@ class ModReviewScreen extends StatefulWidget {
 
 class _ModReviewScreenState extends State<ModReviewScreen> {
   final ModerationService _modService = ModerationService();
-  final RantRepository _rantRepo = SqliteRantRepository();
-  final CommentRepository _commentRepo = SqliteCommentRepository();
-  final UserRepository _userRepo = SqliteUserRepository();
+  final RantRepository _rantRepo = SupabaseRantRepository();
+  final CommentRepository _commentRepo = SupabaseCommentRepository();
+  final UserRepository _userRepo = SupabaseUserRepository();
   final KeywordFilterService _keywordFilter = const KeywordFilterService();
 
   RantModel? _rant;
@@ -584,11 +583,42 @@ class _ModReviewScreenState extends State<ModReviewScreen> {
                         _rant!.body,
                         style: TextStyle(fontSize: 14.5, height: 1.45, color: theme.colorScheme.onSurface.withValues(alpha: 0.85)),
                       ),
-                      if (_rant!.imagePath != null && File(_rant!.imagePath!).existsSync()) ...[
+                      if (_rant!.imagePath != null && _rant!.imagePath!.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(12),
-                          child: Image.file(File(_rant!.imagePath!), height: 160, width: double.infinity, fit: BoxFit.cover),
+                          child: Image.network(
+                            _rant!.imagePath!,
+                            height: 160,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                            loadingBuilder: (context, child, loadingProgress) {
+                              if (loadingProgress == null) return child;
+                              return Container(
+                                height: 160,
+                                width: double.infinity,
+                                color: Colors.grey.withValues(alpha: 0.15),
+                                alignment: Alignment.center,
+                                child: const CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.pickleballGreen,
+                                ),
+                              );
+                            },
+                            errorBuilder: (context, error, stackTrace) {
+                              return Container(
+                                height: 120,
+                                width: double.infinity,
+                                color: Colors.grey.withValues(alpha: 0.15),
+                                alignment: Alignment.center,
+                                child: const Icon(
+                                  Icons.broken_image_outlined,
+                                  color: Colors.grey,
+                                  size: 36,
+                                ),
+                              );
+                            },
+                          ),
                         ),
                       ],
                     ] else if (_comment != null) ...[

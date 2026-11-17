@@ -76,12 +76,17 @@ class ReportModel {
     };
   }
 
-  factory ReportModel.fromMap(Map<String, dynamic> map, {
+  factory ReportModel.fromMap(
+    Map<String, dynamic> map, {
     String? reporterName,
     String? snippet,
     String? targetAuthorId,
     String? targetAuthorName,
   }) {
+    final reporterProfile = map['reporter'] is Map
+        ? Map<String, dynamic>.from(map['reporter'] as Map)
+        : (map['profiles'] is Map ? Map<String, dynamic>.from(map['profiles'] as Map) : null);
+
     return ReportModel(
       id: map['id'] as String,
       reporterId: map['reporter_id'] as String,
@@ -91,7 +96,9 @@ class ReportModel {
       note: map['note'] as String?,
       status: ReportStatus.fromMap(map['status'] as String?),
       createdAt: DateTime.parse(map['created_at'] as String),
-      reporterUsername: reporterName ?? map['reporter_username'] as String?,
+      reporterUsername: reporterName ??
+          (map['reporter_username'] as String?) ??
+          (reporterProfile?['username'] as String?),
       targetSnippet: snippet ?? map['target_snippet'] as String?,
       authorId: targetAuthorId ?? map['author_id'] as String?,
       authorUsername: targetAuthorName ?? map['author_username'] as String?,

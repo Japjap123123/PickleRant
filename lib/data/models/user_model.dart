@@ -4,8 +4,6 @@ class UserModel {
   final String id;
   final String username;
   final String email;
-  final String passwordHash;
-  final String salt;
   final UserRole role;
   final String? avatarPath;
   final String? bio;
@@ -21,9 +19,7 @@ class UserModel {
   const UserModel({
     required this.id,
     required this.username,
-    required this.email,
-    required this.passwordHash,
-    required this.salt,
+    this.email = '',
     this.role = UserRole.user,
     this.avatarPath,
     this.bio,
@@ -37,6 +33,8 @@ class UserModel {
     required this.createdAt,
   });
 
+  String? get avatarUrl => avatarPath;
+
   bool get isModerator => role == UserRole.moderator || role == UserRole.admin;
   bool get isAdmin => role == UserRole.admin;
   bool get isSuspended {
@@ -48,6 +46,7 @@ class UserModel {
     }
     return false;
   }
+
   bool get isBanned => status == UserStatus.banned;
   bool get meetsTrustThreshold => approvedRantCount >= 3;
 
@@ -55,8 +54,6 @@ class UserModel {
     String? id,
     String? username,
     String? email,
-    String? passwordHash,
-    String? salt,
     UserRole? role,
     String? avatarPath,
     String? bio,
@@ -74,8 +71,6 @@ class UserModel {
       id: id ?? this.id,
       username: username ?? this.username,
       email: email ?? this.email,
-      passwordHash: passwordHash ?? this.passwordHash,
-      salt: salt ?? this.salt,
       role: role ?? this.role,
       avatarPath: avatarPath ?? this.avatarPath,
       bio: bio ?? this.bio,
@@ -90,13 +85,33 @@ class UserModel {
     );
   }
 
+  /// Supabase `profiles` table representation
+  Map<String, dynamic> toProfileMap() {
+    return {
+      'id': id,
+      'username': username,
+      'role': role.toMap(),
+      'avatar_url': avatarPath,
+      'bio': bio,
+      'skill_level': skillLevel.toMap(),
+      'favorite_paddle': favoritePaddle,
+      'home_court': homeCourt,
+      'strikes': strikes,
+      'status': status.toMap(),
+      'suspended_until': suspendedUntil?.toIso8601String(),
+      'approved_rant_count': approvedRantCount,
+      'created_at': createdAt.toIso8601String(),
+    };
+  }
+
+  /// Legacy map representation (kept for compatibility until sqflite removal in M8)
   Map<String, dynamic> toMap() {
     return {
       'id': id,
       'username': username,
       'email': email,
-      'password_hash': passwordHash,
-      'salt': salt,
+      'password_hash': '',
+      'salt': '',
       'role': role.toMap(),
       'avatar_path': avatarPath,
       'bio': bio,
@@ -111,26 +126,35 @@ class UserModel {
     };
   }
 
-  factory UserModel.fromMap(Map<String, dynamic> map) {
+  factory UserModel.fromMap(Map<String, dynamic> map, {String? emailOverride}) {
+    final rawCreatedAt = map['created_at'];
+    final parsedCreatedAt = rawCreatedAt is DateTime
+        ? rawCreatedAt
+        : (rawCreatedAt is String ? DateTime.parse(rawCreatedAt) : DateTime.now());
+
+    final rawSuspended = map['suspended_until'];
+    DateTime? parsedSuspended;
+    if (rawSuspended is DateTime) {
+      parsedSuspended = rawSuspended;
+    } else if (rawSuspended is String && rawSuspended.isNotEmpty) {
+      parsedSuspended = DateTime.tryParse(rawSuspended);
+    }
+
     return UserModel(
       id: map['id'] as String,
       username: map['username'] as String,
-      email: map['email'] as String,
-      passwordHash: map['password_hash'] as String,
-      salt: map['salt'] as String,
+      email: emailOverride ?? (map['email'] as String?) ?? '',
       role: UserRole.fromMap(map['role'] as String?),
-      avatarPath: map['avatar_path'] as String?,
+      avatarPath: (map['avatar_url'] ?? map['avatar_path']) as String?,
       bio: map['bio'] as String?,
       skillLevel: SkillLevel.fromMap(map['skill_level'] as String?),
       favoritePaddle: map['favorite_paddle'] as String?,
       homeCourt: map['home_court'] as String?,
       strikes: (map['strikes'] as num?)?.toInt() ?? 0,
       status: UserStatus.fromMap(map['status'] as String?),
-      suspendedUntil: map['suspended_until'] != null && (map['suspended_until'] as String).isNotEmpty
-          ? DateTime.tryParse(map['suspended_until'] as String)
-          : null,
+      suspendedUntil: parsedSuspended,
       approvedRantCount: (map['approved_rant_count'] as num?)?.toInt() ?? 0,
-      createdAt: DateTime.parse(map['created_at'] as String),
+      createdAt: parsedCreatedAt,
     );
   }
 }

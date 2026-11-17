@@ -52,13 +52,16 @@ class AppNotificationModel {
   }
 
   factory AppNotificationModel.fromMap(Map<String, dynamic> map) {
+    final rawRead = map['is_read'];
+    final resolvedRead = rawRead == true || (rawRead is num && rawRead == 1);
+
     return AppNotificationModel(
       id: map['id'] as String,
       userId: map['user_id'] as String,
       type: NotificationType.fromMap(map['type'] as String?),
       message: map['message'] as String,
       relatedRantId: map['related_rant_id'] as String?,
-      isRead: (map['is_read'] as num?) == 1,
+      isRead: resolvedRead,
       createdAt: DateTime.parse(map['created_at'] as String),
     );
   }

@@ -17,9 +17,10 @@ class SavedRantsScreen extends StatefulWidget {
 }
 
 class _SavedRantsScreenState extends State<SavedRantsScreen> {
-  final RantRepository _rantRepo = SqliteRantRepository();
+  final RantRepository _rantRepo = SupabaseRantRepository();
   List<RantModel> _savedRants = [];
   bool _isLoading = true;
+  bool _hasError = false;
 
   @override
   void initState() {
@@ -28,7 +29,10 @@ class _SavedRantsScreenState extends State<SavedRantsScreen> {
   }
 
   Future<void> _loadSavedRants() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+    });
     final auth = context.read<AuthProvider>();
     final user = auth.currentUser;
 
@@ -40,16 +44,32 @@ class _SavedRantsScreenState extends State<SavedRantsScreen> {
       return;
     }
 
-    final saved = await _rantRepo.getSavedRants(
-      user.id,
-      showRealAuthor: auth.isModerator,
-    );
+    try {
+      final saved = await _rantRepo.getSavedRants(
+        user.id,
+        showRealAuthor: auth.isModerator,
+      );
 
-    if (mounted) {
-      setState(() {
-        _savedRants = saved;
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _savedRants = saved;
+          _isLoading = false;
+          _hasError = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _hasError = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No connection. Try again.'),
+            backgroundColor: AppColors.dangerRed,
+          ),
+        );
+      }
     }
   }
 
@@ -72,7 +92,15 @@ class _SavedRantsScreenState extends State<SavedRantsScreen> {
                   child: LoadingShimmer.card(height: 140),
                 ),
               )
-            : _savedRants.isEmpty
+            : _hasError && _savedRants.isEmpty
+                ? EmptyState(
+                    icon: Icons.wifi_off_rounded,
+                    title: 'No connection. Try again.',
+                    message: 'Could not load your saved rants.',
+                    actionLabel: 'Retry',
+                    onActionPressed: _loadSavedRants,
+                  )
+                : _savedRants.isEmpty
                 ? const EmptyState(
                     icon: Icons.bookmark_border_rounded,
                     title: 'No Saved Rants Yet',

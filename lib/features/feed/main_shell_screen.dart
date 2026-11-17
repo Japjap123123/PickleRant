@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/router/route_names.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
@@ -27,7 +26,16 @@ class MainShellScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final notifProvider = context.watch<NotificationProvider>();
-    final unread = notifProvider.unreadCount;
+    final currentUserId = auth.currentUser?.id;
+
+    // Keep Realtime notifications subscription synced with logged-in user
+    if (notifProvider.subscribedUserId != currentUserId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          context.read<NotificationProvider>().ensureSubscribed(currentUserId);
+        }
+      });
+    }
 
     return Scaffold(
       body: SafeArea(
@@ -63,7 +71,40 @@ class MainShellScreen extends StatelessWidget {
             const NavigationDestination(
               icon: Icon(Icons.sports_tennis_outlined),
               selectedIcon: Icon(Icons.sports_tennis, color: AppColors.pickleballGreen),
-              label: 'Feed',
+              label: 'Home',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.emoji_events_outlined),
+              selectedIcon: Icon(Icons.emoji_events, color: AppColors.pickleballGreen),
+              label: 'Leaderboard',
+            ),
+            NavigationDestination(
+              icon: Container(
+                width: 42,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppColors.pickleballGreen,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.pickleballGreen.withValues(alpha: 0.35),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Icon(Icons.add_rounded, color: Colors.white, size: 22),
+              ),
+              selectedIcon: Container(
+                width: 42,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: AppColors.pickleballGreen,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(Icons.add_rounded, color: Colors.white, size: 22),
+              ),
+              label: 'Create',
             ),
             const NavigationDestination(
               icon: Icon(Icons.search_outlined),
@@ -71,178 +112,9 @@ class MainShellScreen extends StatelessWidget {
               label: 'Search',
             ),
             const NavigationDestination(
-              icon: Icon(Icons.add_circle_outline),
-              selectedIcon: Icon(Icons.add_circle, color: AppColors.pickleballGreen),
-              label: 'Rant',
-            ),
-            NavigationDestination(
-              icon: unread > 0
-                  ? Badge(
-                      label: Text('$unread'),
-                      child: const Icon(Icons.notifications_outlined),
-                    )
-                  : const Icon(Icons.notifications_outlined),
-              selectedIcon: unread > 0
-                  ? Badge(
-                      label: Text('$unread'),
-                      child: const Icon(Icons.notifications, color: AppColors.pickleballGreen),
-                    )
-                  : const Icon(Icons.notifications, color: AppColors.pickleballGreen),
-              label: 'Alerts',
-            ),
-            const NavigationDestination(
               icon: Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person, color: AppColors.pickleballGreen),
               label: 'Profile',
-            ),
-          ],
-        ),
-      ),
-      drawer: _buildDrawer(context, auth),
-    );
-  }
-
-  Widget? _buildDrawer(BuildContext context, AuthProvider auth) {
-    return Drawer(
-      child: SafeArea(
-        child: Column(
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              color: AppColors.pickleballGreen.withValues(alpha: 0.1),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.sports_tennis, size: 40, color: AppColors.pickleballGreen),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Picklerant Courts',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                  Text(
-                    'Role: ${auth.currentRole.toUpperCase()}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: auth.isAdmin
-                          ? AppColors.roleAdmin
-                          : (auth.isModerator ? AppColors.roleModerator : AppColors.roleUser),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.menu_book_outlined),
-              title: const Text('Pickleball Glossary'),
-              onTap: () {
-                Navigator.pop(context);
-                context.pushNamed(RouteNames.glossary);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.leaderboard_outlined),
-              title: const Text('Court Leaderboard'),
-              onTap: () {
-                Navigator.pop(context);
-                context.pushNamed(RouteNames.leaderboard);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.bookmark_outline),
-              title: const Text('Saved Rants'),
-              onTap: () {
-                Navigator.pop(context);
-                context.pushNamed(RouteNames.savedRants);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.rule_outlined),
-              title: const Text('Community Guidelines'),
-              onTap: () {
-                Navigator.pop(context);
-                context.pushNamed(RouteNames.guidelines);
-              },
-            ),
-            if (auth.isModerator) ...[
-              const Divider(),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'MODERATION',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
-                  ),
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.shield_outlined, color: AppColors.roleModerator),
-                title: const Text('Mod Dashboard'),
-                onTap: () {
-                  Navigator.pop(context);
-                  context.pushNamed(RouteNames.modDashboard);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.pending_actions_outlined, color: AppColors.roleModerator),
-                title: const Text('Pending Queue'),
-                onTap: () {
-                  Navigator.pop(context);
-                  context.pushNamed(RouteNames.modPending);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.report_problem_outlined, color: AppColors.roleModerator),
-                title: const Text('Reports Queue'),
-                onTap: () {
-                  Navigator.pop(context);
-                  context.pushNamed(RouteNames.modReports);
-                },
-              ),
-            ],
-            if (auth.isAdmin) ...[
-              const Divider(),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'ADMIN',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
-                  ),
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.admin_panel_settings_outlined, color: AppColors.roleAdmin),
-                title: const Text('Manage Users'),
-                onTap: () {
-                  Navigator.pop(context);
-                  context.pushNamed(RouteNames.adminUsers);
-                },
-              ),
-            ],
-            const Spacer(),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.settings_outlined),
-              title: const Text('Settings'),
-              onTap: () {
-                Navigator.pop(context);
-                context.pushNamed(RouteNames.settings);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.logout, color: AppColors.dangerRed),
-              title: const Text('Sign Out', style: TextStyle(color: AppColors.dangerRed)),
-              onTap: () async {
-                Navigator.pop(context);
-                await auth.logout();
-                if (context.mounted) {
-                  context.goNamed(RouteNames.login);
-                }
-              },
             ),
           ],
         ),

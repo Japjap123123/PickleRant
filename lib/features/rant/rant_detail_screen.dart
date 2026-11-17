@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -34,7 +33,7 @@ class RantDetailScreen extends StatefulWidget {
 
 class _RantDetailScreenState extends State<RantDetailScreen> {
   final RantService _rantService = RantService();
-  final ReportRepository _reportRepository = SqliteReportRepository();
+  final ReportRepository _reportRepository = SupabaseReportRepository();
   final TextEditingController _commentController = TextEditingController();
 
   RantModel? _rant;
@@ -741,14 +740,40 @@ class _RantDetailScreenState extends State<RantDetailScreen> {
                   ),
 
                   // Image (if present)
-                  if (_rant!.imagePath != null && _rant!.imagePath!.isNotEmpty && File(_rant!.imagePath!).existsSync()) ...[
+                  if (_rant!.imagePath != null && _rant!.imagePath!.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(16),
-                      child: Image.file(
-                        File(_rant!.imagePath!),
+                      child: Image.network(
+                        _rant!.imagePath!,
                         width: double.infinity,
                         fit: BoxFit.cover,
+                        loadingBuilder: (context, child, loadingProgress) {
+                          if (loadingProgress == null) return child;
+                          return Container(
+                            height: 220,
+                            width: double.infinity,
+                            color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                            alignment: Alignment.center,
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.pickleballGreen,
+                            ),
+                          );
+                        },
+                        errorBuilder: (context, error, stackTrace) {
+                          return Container(
+                            height: 140,
+                            width: double.infinity,
+                            color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.broken_image_outlined,
+                              color: Colors.grey,
+                              size: 40,
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],

@@ -46,3 +46,11 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Environment variables (Supabase URL, Anon Key, and local seed Service Role Key)
+.env
+.env.seed
+.env.*
+*.env
+!.env.example
+!.env.seed.example

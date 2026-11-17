@@ -7,7 +7,6 @@ import '../../core/constants/app_colors.dart';
 import '../../core/router/route_names.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../providers/auth_provider.dart';
-import '../../services/seed_service.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/role_badge.dart';
 import '../../widgets/user_avatar.dart';
@@ -20,7 +19,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _isResetting = false;
   bool _notifyReactions = true;
   bool _notifyModeration = true;
 
@@ -41,47 +39,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _updateNotificationPref(String key, bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(key, value);
-  }
-
-  Future<void> _handleResetDemoData() async {
-    final confirmed = await ConfirmDialog.show(
-      context: context,
-      title: 'Reset Demo Data?',
-      message:
-          'This will clear all custom rants and restore the seed pickleball users, 28 rants, 25 glossary terms, and sample moderation logs.',
-      confirmText: 'Reset Database',
-      isDestructive: true,
-      icon: Icons.restore_rounded,
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    setState(() => _isResetting = true);
-    try {
-      final seedService = SeedService();
-      await seedService.resetDemoData();
-
-      if (!mounted) return;
-      final auth = context.read<AuthProvider>();
-      await auth.login('admin@picklerant.com', 'AdminPass123!');
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Demo database reset successfully! Seed accounts and rants restored.'),
-            backgroundColor: AppColors.pickleballGreen,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error resetting data: $e'), backgroundColor: AppColors.dangerRed),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isResetting = false);
-    }
   }
 
   Future<void> _showChangePasswordDialog() async {
@@ -378,22 +335,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
                   onTap: () => context.pushNamed(RouteNames.guidelines),
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.menu_book_outlined, color: AppColors.pickleballGreen),
-                  title: const Text('Pickleball Glossary', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('25 official pickleball terms and definitions', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
-                  onTap: () => context.pushNamed(RouteNames.glossary),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.leaderboard_outlined, color: AppColors.pickleballGreen),
-                  title: const Text('Court Heat Leaderboard', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('Most active and drama-filled courts with Salty vs Victory counts', style: TextStyle(fontSize: 12)),
-                  trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
-                  onTap: () => context.pushNamed(RouteNames.leaderboard),
-                ),
               ],
             ),
           ),
@@ -430,26 +371,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 20),
           ],
 
-          // Database & Demo Section
-          _sectionHeader('DATA & RESET'),
-          Card(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            child: ListTile(
-              leading: _isResetting
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.warningOrange),
-                    )
-                  : const Icon(Icons.restore_page_outlined, color: AppColors.warningOrange),
-              title: const Text('Reset Demo Data', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: const Text('Restore initial seed accounts, rants, and comments', style: TextStyle(fontSize: 12)),
-              trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
-              onTap: _isResetting ? null : _handleResetDemoData,
-            ),
-          ),
-          const SizedBox(height: 20),
-
           // About Section
           _sectionHeader('ABOUT'),
           Card(
@@ -468,7 +389,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'A local-only social app for pickleball players to rant, celebrate, and debate. Built strictly with SQLite, Provider, and Material 3 without any external backend requirement.',
+                    'A community social app for pickleball players to rant, celebrate, and debate. Powered by Flutter, Material 3, and Supabase.',
                     style: TextStyle(fontSize: 12, height: 1.4, color: isDark ? Colors.grey[400] : Colors.grey[700]),
                   ),
                 ],
